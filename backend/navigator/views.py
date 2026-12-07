@@ -141,7 +141,7 @@ def _validated(serializer_class, request):
 #  status endpoints
 # ============================================================================
 
-@api_view(["GET"])
+@api_view(["GET","HEAD"])
 def health(request):
     """
     Liveness / status check.
@@ -163,7 +163,7 @@ def health(request):
     })
 
 
-@api_view(["GET"])
+@api_view(["GET","HEAD"])
 def sites(request):
     """List every registered site id. Handy for debugging 'why does my widget
     say this site is not set up' — you can see instantly whether the id the

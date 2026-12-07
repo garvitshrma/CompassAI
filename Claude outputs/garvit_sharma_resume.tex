@@ -1,0 +1,171 @@
+%-------------------------------------------------------------------------
+% Garvit Sharma — Resume
+% Compile on Overleaf with pdfLaTeX. Uses only standard packages.
+%-------------------------------------------------------------------------
+\documentclass[a4paper,10pt]{article}
+
+\usepackage[left=0.65in,right=0.65in,top=0.5in,bottom=0.5in]{geometry}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+
+\hypersetup{
+    colorlinks=true,
+    urlcolor=[rgb]{0.0,0.3,0.6},
+    linkcolor=black,
+    pdftitle={Garvit Sharma - Resume}
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\setlength{\footskip}{12pt}
+
+% Section formatting
+\titleformat{\section}
+  {\scshape\large\bfseries}
+  {}{0em}{}[\vspace{1pt}\titlerule]
+% {left}{space before}{space after}
+\titlespacing*{\section}{0pt}{5pt}{3pt}
+
+% Custom commands
+\newcommand{\resumeItem}[1]{\item\small{#1}}
+
+\newcommand{\resumeHeading}[4]{%
+  \vspace{1pt}
+  \noindent\begin{tabular*}{\textwidth}[t]{l@{\extracolsep{\fill}}r}
+    \textbf{#1} & \textnormal{\small #2} \\
+    \textit{\small #3} & \textit{\small #4} \\
+  \end{tabular*}\vspace{3pt}
+}
+
+\newcommand{\projectHeading}[3]{%
+  \vspace{1pt}
+  \noindent\begin{tabular*}{\textwidth}[t]{l@{\extracolsep{\fill}}r}
+    \textbf{#1} $|$ \textit{\small #2} & \textnormal{\small #3} \\
+  \end{tabular*}\vspace{2pt}
+}
+
+\newlist{resumeItemList}{itemize}{1}
+\setlist[resumeItemList]{label=$\bullet$, leftmargin=0.15in, topsep=1pt, itemsep=1pt, parsep=0pt, labelsep=5pt}
+
+\setlength{\parindent}{0pt}
+
+%-------------------------------------------------------------------------
+\begin{document}
+
+%----------- HEADING -----------
+% LOGO: upload your image to the Overleaf project and name it "iitbh.jpg"
+% (or .jpg / .pdf). If the file is missing, a dashed placeholder box is drawn
+% instead so the document still compiles. Adjust \logowidth to resize.
+\newlength{\logowidth}
+\setlength{\logowidth}{0.85in}
+
+\noindent
+% left spacer, mirrors the logo width so the name stays truly centred
+\begin{minipage}[c]{\logowidth}
+    \hfill
+\end{minipage}
+\hfill
+\begin{minipage}[c]{\dimexpr\textwidth-2\logowidth-0.4in\relax}
+    \centering
+    {\Huge \textbf{Garvit Sharma}} \\ \vspace{5pt}
+    \small
+    +91 96364 63702 $\;|\;$
+    \href{mailto:giantgarvit@gmail.com}{giantgarvit@gmail.com} \\ \vspace{2pt}
+    \href{https://github.com/garvitshrma}{github.com/garvitshrma} $\;|\;$
+    \href{https://linkedin.com/in/-garvitsharma}{linkedin.com/in/-garvitsharma} $\;|\;$
+    \href{https://garvitsharma.vercel.app}{garvitsharma.vercel.app}
+\end{minipage}
+\hfill
+\begin{minipage}[c]{\logowidth}
+    \IfFileExists{iitbh.jpg}
+        {\includegraphics[width=\logowidth]{iitbh.jpg}}
+        {\IfFileExists{iitbhilai-logo.jpg}
+            {\includegraphics[width=\logowidth]{iitbhilai-logo.jpg}}
+            {\IfFileExists{iitbhilai-logo.pdf}
+                {\includegraphics[width=\logowidth]{iitbhilai-logo.pdf}}
+                {\fboxsep=2pt\fboxrule=0.5pt%
+                 \framebox[\logowidth]{\rule{0pt}{\logowidth}\parbox{\logowidth}{\centering\tiny IIT Bhilai\\logo here}}}}}
+\end{minipage}
+\vspace{2pt}
+
+%----------- EDUCATION -----------
+\section{Education}
+\resumeHeading
+  {Indian Institute of Technology Bhilai}{Chhattisgarh, India}
+  {B.Tech in Mechanical Engineering}{2025 -- 2029 (Expected)}
+\vspace{2pt}
+
+%----------- EXPERIENCE -----------
+\section{Experience}
+
+\resumeHeading
+  {Djangonaut Space --- Django Software Foundation}{Remote}
+  {Djangonaut --- Open Source Contributor (Django, BeeWare)}{October 2026 -- Present}
+\begin{resumeItemList}
+  \resumeItem{Contributing to BeeWare --- Toga and Briefcase, widely used open-source Python frameworks for building and packaging cross-platform apps. Merged a pull request repairing the project's broken automated translation workflow, and has open work scoped with maintainers on Toga's documentation (\href{https://github.com/beeware/toga/pull/4819}{toga\#4819}).}
+  \resumeItem{Raised \href{https://github.com/django/django/pull/22190}{PR \#22190} against \texttt{django/django} for Trac ticket \#6343, a long-standing ORM bug where \texttt{\%} characters in \texttt{db\_column} names are not escaped --- reproduced the failure on current \texttt{main}, posted the findings on Trac, and took ownership of the ticket.}
+\end{resumeItemList}
+\vspace{2pt}
+
+\resumeHeading
+  {OpenLake --- IIT Bhilai's Open Source Club}{IIT Bhilai}
+  {Web Domain Lead}{August 2025 -- Present}
+\begin{resumeItemList}
+  \resumeItem{Leading the Web domain, heading a team of around 10 (5 mentors and 5 maintainers) and setting technical direction for the club's web projects; grew from Learning Member to Mentor to Domain Lead within the first year.}
+  \resumeItem{Mentored 15+ students through DevLabs, the club's project-based program, guiding them on full-stack development and open-source contribution workflows.}
+  \resumeItem{Supported the club community by moderating its Discord (300+ members) and contributing to the core team of FOSS Overflow, IIT Bhilai's open-source community initiative.}
+\end{resumeItemList}
+
+%----------- PROJECTS -----------
+\section{Projects}
+
+\projectHeading
+  {Compass AI}{Python, Django REST Framework, Docker, Groq LLM, JavaScript}{Aug 2026 -- Present}
+\begin{resumeItemList}
+  \resumeItem{Built and deployed a multi-tenant AI assistant that answers a visitor's questions about a website and scrolls them to the exact section the answer came from; live on production sites via a single embeddable script tag.}
+  \resumeItem{Crawls and indexes a site, then answers only from that index --- hybrid semantic and fuzzy-lexical retrieval over heading-scoped chunks, each stored with its source URL and CSS selector.}
+  \resumeItem{Containerised with Docker and docker-compose: single-command start, pinned dependencies, environment-based configuration, and a non-root runtime.}
+\end{resumeItemList}
+\vspace{2pt}
+
+\projectHeading
+  {Bitefy --- College Pre-Order Platform}{React, Django REST Framework, PostgreSQL, Razorpay}{2026}
+\begin{resumeItemList}
+  \resumeItem{Built and shipped a production SaaS product for college restaurants, taking ownership of product design, frontend, backend, database, payments, authentication, and deployment.}
+  \resumeItem{Implemented real-time order tracking, restaurant dashboards, menu management, reorderable preparation queues, JWT authentication, and Razorpay UPI payments.}
+\end{resumeItemList}
+\vspace{2pt}
+
+\projectHeading
+  {Briefcase --- BeeWare Open Source Contribution}{Python, pytest, PEP 621, Git}{Nov 2026}
+\begin{resumeItemList}
+  \resumeItem{Briefcase is BeeWare's packaging tool, turning a Python project into a standalone native application for macOS, Windows, Linux, iOS, Android and the web.}
+  \resumeItem{Took on \href{https://github.com/beeware/briefcase/issues/1235}{issue \#1235} --- deprecating the Briefcase config keys that conflict with PEP 621, the Python standard for project metadata --- scoped with maintainers into a sequence of pull requests.}
+  \resumeItem{Raised \href{https://github.com/beeware/briefcase/pull/3131}{PR \#3131}, the first of that sequence: deprecates \texttt{author}/\texttt{author\_email} for a PEP 621 \texttt{authors} list, warns on the old keys, updates the docs, and adds tests for precedence and the warning.}
+\end{resumeItemList}
+\vspace{2pt}
+
+%----------- LEADERSHIP & ACHIEVEMENTS -----------
+\section{Leadership \& Achievements}
+\begin{resumeItemList}
+  \resumeItem{\textbf{Djangonaut Space --- Selected Contributor (BeeWare Project):} Selected among just 26 contributors worldwide for Session 7 of Djangonaut Space, an international mentorship programme run by the Django community, to contribute to the BeeWare ecosystem.}
+\end{resumeItemList}
+\vspace{2pt}
+
+%----------- SKILLS -----------
+\section{Technical Skills}
+\begin{resumeItemList}
+  \resumeItem{\textbf{Languages:} Python, JavaScript, TypeScript, C\#, SQL, HTML/CSS}
+  \resumeItem{\textbf{Frontend:} React, Next.js, Tailwind CSS}
+  \resumeItem{\textbf{Backend:} Django, Django REST Framework, FastAPI, REST APIs, JWT Authentication, Gunicorn / WSGI}
+  \resumeItem{\textbf{Databases \& AI:} PostgreSQL, Supabase, LLM APIs, RAG \& Semantic Search, Vector Embeddings, TensorFlow}
+  \resumeItem{\textbf{DevOps \& Tools:} Docker, Docker Compose, Linux, Git, GitHub, Vercel, Render, BeautifulSoup, Playwright, Unity}
+\end{resumeItemList}
+
+\end{document}
