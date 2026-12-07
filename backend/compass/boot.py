@@ -21,11 +21,8 @@ WHY NOT AppConfig.ready()?
 --------------------------
 `ready()` is Django's documented "app is loaded" hook, so it looks like the
 right home for this. But ready() runs for EVERY management command, not just the
-web server. So `python manage.py check`, `shell`, `collectstatic` and later
-`migrate` would each spend a second loading an embedding model and would each
-refuse to run at all if GROQ_API_KEY were unset. Deploy scripts run those
-commands. That is how you get a build that fails for a reason unrelated to the
-thing it was doing.
+web server. Running model warm-up in that hook would make commands such as
+`check`, `shell`, `collectstatic`, and `migrate` load the embedding model.
 
 THE SHAPE USED HERE
 -------------------
@@ -95,14 +92,6 @@ def warm():
         from core.retrieval import load_all_sites, model
 
         from navigator.state import STATE
-
-        key = os.environ.get("GROQ_API_KEY")
-        if not key:
-            # Same fail-fast reasoning as the original lifespan: better to
-            # refuse to boot than to accept traffic and 500 on the first real
-            # query. Raised here, this propagates out of wsgi.py and gunicorn
-            # exits with the message visible in the deploy log.
-            raise RuntimeError("Set GROQ_API_KEY before starting the server.")
 
         log.info("warming embedder + loading sites...")
 

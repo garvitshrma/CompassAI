@@ -67,7 +67,7 @@
   let config = {};
   if (managedId) {
     try {
-      const response = await fetch(endpoint + "/config", { credentials: "omit" });
+      const response = await fetch(endpoint + "/config", { credentials: "omit", signal: AbortSignal.timeout?.(6000) });
       if (response.ok) config = await response.json();
     } catch {
       // The launcher can still open with defaults when configuration is unavailable.
@@ -85,7 +85,10 @@
   const rootStyle = getComputedStyle(document.documentElement);
   const computedBackground = siteStyle.backgroundColor === "rgba(0, 0, 0, 0)"
     ? rootStyle.backgroundColor : siteStyle.backgroundColor;
-  const SUGGESTIONS = d("suggestions", managedId ? "" : "How do I join?|What projects are there?|Who do I contact?")
+  const defaultSuggestions = Array.isArray(config.suggestions)
+    ? config.suggestions.join("|")
+    : managedId ? "" : "How do I join?|What projects are there?|Who do I contact?";
+  const SUGGESTIONS = d("suggestions", defaultSuggestions)
     .split("|").map(s => s.trim()).filter(Boolean).slice(0, 3);
 
   // ---- mount -------------------------------------------------------------
@@ -178,6 +181,16 @@
         color: var(--w-fg);
       }
       .panel.open { display: block; }
+      .managed .body { height: min(290px, 43dvh); overflow-y: auto; overscroll-behavior: contain; }
+      .managed .message { display: grid; margin-bottom: 10px; }
+      .managed .bubble { padding: 9px 12px; border-radius: 12px; margin: 0; white-space: pre-wrap;
+        overflow-wrap: anywhere; background: color-mix(in srgb, var(--w-fg) 8%, var(--w-bg)); }
+      .managed .visitor .bubble { justify-self: end; max-width: 90%;
+        background: color-mix(in srgb, var(--w-accent) 16%, var(--w-bg)); }
+      .managed .go { justify-self: start; margin-top: 5px; max-width: 100%; overflow-wrap: anywhere; }
+      .managed .reset { margin-left: auto; border: 0; background: transparent; color: var(--w-fg);
+        font: inherit; font-size: 12px; cursor: pointer; }
+      .managed .reset:disabled { opacity: .5; cursor: default; }
       @media (prefers-reduced-motion: no-preference) {
         .panel.open { animation: surface .22s cubic-bezier(.2,.8,.3,1) both; }
       }
@@ -333,18 +346,19 @@
       }
     </style>
 
-    <div class="panel" part="panel">
+    <div class="panel ${managedId ? "managed" : ""}" part="panel">
       <header>
         <span class="core" aria-hidden="true"></span>
         <span class="title">${escapeHtml(NAME)}</span>
+        ${managedId ? '<button type="button" class="reset">New chat</button>' : ""}
         <button class="shut" type="button" aria-label="Close">&times;</button>
       </header>
       <div class="line" aria-hidden="true"></div>
-      <div class="body">
+      <div class="body" ${managedId ? 'role="log" aria-live="polite" aria-label="Conversation"' : ""}>
         <div class="answer muted">${escapeHtml(GREETING)}</div>
       </div>
       <div class="chips" ${SUGGESTIONS.length ? "" : 'style="display:none"'}>
-        ${SUGGESTIONS.map(s => `<button class="chip" type="button">${s.replace(/[<>&"]/g, "")}</button>`).join("")}
+        ${SUGGESTIONS.map(s => `<button class="chip" type="button">${escapeHtml(s)}</button>`).join("")}
       </div>
       <form>
         <input type="text" placeholder="Ask a question" autocomplete="off" maxlength="500" aria-label="Your question" />
@@ -386,7 +400,10 @@
   function open(on) {
     panel.classList.toggle("open", on);
     fab.style.display = on ? "none" : "grid";
-    if (on) input.focus();
+    if (on) {
+      input.focus();
+      if (managedId) scrollConversation();
+    }
   }
   fab.addEventListener("click", () => open(true));
   root.querySelector(".shut").addEventListener("click", () => { open(false); fab.focus(); });
@@ -460,7 +477,112 @@
     return true;
   }
 
+  const storageKey = "compass_chat:" + endpoint;
+  const targetKey = managedId ? storageKey + ":target" : "compass_target";
+  let turns = [];
+  if (managedId) {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(storageKey) || "[]");
+      if (Array.isArray(saved)) turns = saved.slice(-30);
+    } catch { /* The chat also works with storage disabled. */ }
+  }
+
+  function scrollConversation() {
+    body.scrollTop = body.scrollHeight;
+  }
+
+  function addTurn(turn) {
+    const row = document.createElement("div");
+    row.className = "message" + (turn.role === "user" ? " visitor" : "");
+    const bubble = document.createElement("p");
+    bubble.className = "bubble";
+    bubble.textContent = turn.text;
+    row.append(bubble);
+    if (typeof turn.url === "string" && /^https?:\/\//i.test(turn.url)) {
+      const link = document.createElement("a");
+      link.className = "go";
+      link.href = turn.url;
+      link.textContent = turn.heading || "Open source page";
+      link.addEventListener("click", (event) => {
+        if (!turn.selector) return;
+        const destination = new URL(link.href);
+        const here = new URL(location.href);
+        if (destination.origin === here.origin &&
+            destination.pathname.replace(/\/$/, "") === here.pathname.replace(/\/$/, "") &&
+            destination.search === here.search && highlight(turn.selector)) {
+          event.preventDefault();
+          open(false);
+          fab.focus({ preventScroll: true });
+        } else if (destination.origin === here.origin) {
+          try { sessionStorage.setItem(targetKey, turn.selector); } catch { /* Navigation can proceed. */ }
+        }
+      });
+      row.append(link);
+    }
+    body.append(row);
+    scrollConversation();
+    return row;
+  }
+
+  function remember(turn) {
+    turns.push(turn);
+    turns = turns.slice(-30);
+    try { sessionStorage.setItem(storageKey, JSON.stringify(turns)); } catch { /* Optional state. */ }
+    return addTurn(turn);
+  }
+
+  if (managedId) {
+    for (const turn of turns) addTurn(turn);
+    if (turns.length) chips.style.display = "none";
+    root.querySelector(".reset").addEventListener("click", () => {
+      turns = [];
+      try { sessionStorage.removeItem(storageKey); } catch { /* Optional state. */ }
+      body.replaceChildren(answer);
+      chips.style.display = SUGGESTIONS.length ? "" : "none";
+      input.value = "";
+      input.focus();
+    });
+  }
+
+  async function managedAsk(question) {
+    const history = turns.filter((turn) => turn.role === "user").slice(-6).map((turn) => turn.text);
+    const reset = root.querySelector(".reset");
+    sendBtn.disabled = true;
+    reset.disabled = true;
+    chips.style.display = "none";
+    panel.classList.add("thinking");
+    input.value = "";
+    remember({ role: "user", text: question });
+    const pending = addTurn({ role: "assistant", text: "Looking that up…" });
+    try {
+      const response = await fetch(endpoint + "/query", {
+        method: "POST",
+        credentials: "omit",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: question, history }),
+        signal: AbortSignal.timeout?.(25000),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      pending.remove();
+      remember({ role: "assistant", text: data.found ? data.explanation : data.reason,
+        url: data.url, heading: data.heading, selector: data.selector });
+    } catch {
+      pending.querySelector(".bubble").textContent = "Compass couldn’t connect. Please try again.";
+      if (!input.value) input.value = question;
+    } finally {
+      panel.classList.remove("thinking");
+      sendBtn.disabled = false;
+      reset.disabled = false;
+      if (panel.classList.contains("open")) input.focus();
+    }
+  }
+
   async function ask(q) {
+    if (managedId) {
+      if (!sendBtn.disabled) await managedAsk(q);
+      return;
+    }
     if (sendBtn.disabled) return;
     chips.style.display = "none";          // they have served their purpose
     panel.classList.add("thinking");        // the core starts pinging
@@ -531,14 +653,15 @@
   });
 
   // ---- the second half of the cross-page handoff -------------------------
-  const pending = sessionStorage.getItem("compass_target");
+  let pending;
+  try {
+    pending = sessionStorage.getItem(targetKey);
+    if (pending) sessionStorage.removeItem(targetKey);
+  } catch { /* Navigation also works without storage. */ }
   if (pending && pending !== "null") {
-    sessionStorage.removeItem("compass_target");
     // After load, so the target element exists and images have settled enough
     // for scrollIntoView to land in the right place.
     if (document.readyState === "complete") setTimeout(() => highlight(pending), 450);
     else addEventListener("load", () => setTimeout(() => highlight(pending), 450), { once: true });
-  } else if (pending) {
-    sessionStorage.removeItem("compass_target");
   }
 })();

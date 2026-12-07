@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "rewrites": [
+    { "source": "/owner/:path*", "destination": "https://compassai-fm0k.onrender.com/owner/:path*" },
+    { "source": "/embed/:path*", "destination": "https://compassai-fm0k.onrender.com/embed/:path*" },
+    { "source": "/compass-widget.js", "destination": "https://compassai-fm0k.onrender.com/compass-widget.js" },
+    { "source": "/account", "destination": "/index.html" },
+    { "source": "/dashboard", "destination": "/index.html" }
+  ]
+}

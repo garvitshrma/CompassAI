@@ -2,6 +2,10 @@
 
 > An AI assistant that takes website visitors to the exact place they asked for.
 
+The [React frontend](frontend/README.md) includes the landing page, account
+screens, owner dashboard, and chat preview. The frontend runs on Vercel and
+uses the Django backend for sessions, website indexing, answers, and embeds.
+
 Most AI site chatbots answer questions inside a chat box. Compass is different — it physically navigates the visitor to the right section of the page, scrolls to it, highlights it, and explains it. One script tag for the site owner. Zero friction for the visitor.
 
 ---

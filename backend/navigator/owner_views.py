@@ -1,27 +1,24 @@
 import json
-import logging
 import re
-from functools import lru_cache
 
 from django.conf import settings
 from django.contrib.auth import login, logout
 from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
-from django.http import FileResponse, JsonResponse
+from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import redirect
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
-from rapidfuzz import fuzz
 
+from navigator import chat
 from navigator.models import Workspace
 from navigator.public_crawl import crawl, website_parts
-from navigator.state import STATE, get_site_lock
+from navigator.state import get_site_lock
 
-ASSETS = settings.BASE_DIR.parent / "dashboard" / "public"
+ASSETS = settings.BASE_DIR.parent / "frontend" / "dist"
 if not (ASSETS / "index.html").is_file():
     ASSETS = settings.BASE_DIR / "owner_ui"
-log = logging.getLogger("compass")
 
 
 def asset(path):
@@ -29,34 +26,21 @@ def asset(path):
 
 
 @require_GET
-def landing(request):
-    return asset(ASSETS / "index.html")
+def frontend(request):
+    entry = ASSETS / "index.html"
+    if entry.is_file():
+        return asset(entry)
+    if settings.CSRF_TRUSTED_ORIGINS:
+        return redirect(settings.CSRF_TRUSTED_ORIGINS[0].rstrip("/") + request.path)
+    return JsonResponse({"message": "Compass API", "health": "/health"})
 
 
 @require_GET
-@never_cache
-@ensure_csrf_cookie
-def account(request):
-    return asset(ASSETS / "account.html")
-
-
-@require_GET
-@never_cache
-@ensure_csrf_cookie
-def dashboard(request):
-    if not request.user.is_authenticated:
-        return redirect("/account")
-    return asset(ASSETS / "dashboard.html")
-
-
-@require_GET
-def stylesheet(request):
-    return asset(ASSETS / "compass" / "style.css")
-
-
-@require_GET
-def javascript(request):
-    return asset(ASSETS / "compass" / "app.js")
+def frontend_asset(request, filename):
+    path = ASSETS / "assets" / filename
+    if not path.is_file():
+        raise Http404
+    return asset(path)
 
 
 @require_GET
@@ -189,33 +173,7 @@ def widget_config(request, public_id):
     item = Workspace.objects.filter(public_id=public_id).first()
     if not item:
         return error("This Compass could not be found.", 404)
-    return JsonResponse(appearance(item))
-
-
-def owner_sections(knowledge):
-    for paragraph in re.split(r"\n\s*\n", knowledge):
-        paragraph = paragraph.strip()
-        if not paragraph:
-            continue
-        title, separator, body = paragraph.partition("\n")
-        explicit = bool(separator and title.rstrip().endswith("?") and body.strip())
-        yield {
-            "heading": title if explicit else "From the site owner",
-            "content": body.strip() if explicit else paragraph,
-            "question": title if explicit else "",
-            "url": "",
-            "selector": None,
-            "level": "p",
-            "page_title": "Owner knowledge",
-        }
-
-
-@lru_cache(maxsize=12)
-def embedded(serialized):
-    from core.retrieval import _encode, build_text
-
-    sections = json.loads(serialized)
-    return sections, _encode([build_text(section) for section in sections])
+    return JsonResponse({**appearance(item), "suggestions": chat.suggestions(item.knowledge)})
 
 
 @csrf_exempt
@@ -225,52 +183,12 @@ def widget_query(request, public_id):
     item = Workspace.objects.filter(public_id=public_id).first()
     if not item:
         return error("This Compass could not be found.", 404)
-    question = payload(request).get("query")
+    data = payload(request)
+    question = data.get("query")
     if not isinstance(question, str) or not question.strip() or len(question) > 500:
         return error("Enter a question with up to 500 characters.")
-    question = question.strip()
-    owner = list(owner_sections(item.knowledge))
-    crawled = item.sections if item.website == item.indexed_website else []
-    normalized = " ".join(re.findall(r"\w+", question.casefold()))
-    for entry in owner:
-        if entry["question"] and entry["content"] and fuzz.ratio(
-            normalized, " ".join(re.findall(r"\w+", entry["question"].casefold()))
-        ) >= 88:
-            return JsonResponse({"found": True, "heading": entry["heading"], "explanation": entry["content"]})
-
-    client = STATE["llm"]
-    if client is None and (owner or crawled):
-        from compass.boot import language_client
-
-        client = language_client()
-    if client is not None:
-        from core.answer import answer
-
-        for source in (owner, crawled):
-            if not source:
-                continue
-            try:
-                result = answer(question, *embedded(json.dumps(source)), client)
-            except Exception:
-                log.exception("Compass could not search the workspace index")
-                break
-            if result.get("found"):
-                return JsonResponse(result)
-
-    from core.retrieval import strip_filler
-
-    target = strip_filler(question) or question
-    candidates = [
-        (fuzz.token_set_ratio(target.lower(), (entry["question"] or entry["content"]).lower()), entry)
-        for entry in owner if entry["content"]
-    ] + [
-        (fuzz.token_set_ratio(target.lower(), section["heading"].lower()), section)
-        for section in crawled if section.get("heading")
-    ]
-    score, section = max(candidates, key=lambda candidate: candidate[0], default=(0, {}))
-    if score >= 75:
-        return JsonResponse({
-            "found": True, "heading": section["heading"], "explanation": section["content"][:1000],
-            "url": section["url"], "selector": section["selector"],
-        })
-    return JsonResponse({"found": False, "reason": "I couldn’t find an answer in this site’s knowledge."})
+    history = data.get("history", [])
+    if (not isinstance(history, list) or len(history) > 6
+            or any(not isinstance(turn, str) or len(turn) > 500 for turn in history)):
+        return error("Send up to six previous questions, each with up to 500 characters.")
+    return JsonResponse(chat.answer(item, question.strip(), [turn.strip() for turn in history if turn.strip()]))

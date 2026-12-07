@@ -25,11 +25,10 @@ from django.urls import include, path
 from navigator import owner_views as owner
 
 urlpatterns = [
-    path("", owner.landing),
-    path("account", owner.account),
-    path("dashboard", owner.dashboard),
-    path("compass/style.css", owner.stylesheet),
-    path("compass/app.js", owner.javascript),
+    path("", owner.frontend),
+    path("account", owner.frontend),
+    path("dashboard", owner.frontend),
+    path("assets/<str:filename>", owner.frontend_asset),
     path("compass-widget.js", owner.widget),
     path("owner/session", owner.session),
     path("owner/workspace", owner.workspace),
