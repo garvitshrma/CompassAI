@@ -3,6 +3,9 @@
 !backend/**
 !widget/
 !widget/compass-widget.js
+!dashboard/
+!dashboard/public/
+!dashboard/public/**
 backend/.model_cache/
 backend/backups/
 backend/sites/

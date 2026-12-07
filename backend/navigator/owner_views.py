@@ -18,7 +18,9 @@ from navigator.models import Workspace
 from navigator.public_crawl import crawl, website_parts
 from navigator.state import STATE, get_site_lock
 
-ASSETS = settings.BASE_DIR / "owner_ui"
+ASSETS = settings.BASE_DIR.parent / "dashboard" / "public"
+if not (ASSETS / "index.html").is_file():
+    ASSETS = settings.BASE_DIR / "owner_ui"
 log = logging.getLogger("compass")
 
 
@@ -49,12 +51,12 @@ def dashboard(request):
 
 @require_GET
 def stylesheet(request):
-    return asset(ASSETS / "style.css")
+    return asset(ASSETS / "compass" / "style.css")
 
 
 @require_GET
 def javascript(request):
-    return asset(ASSETS / "app.js")
+    return asset(ASSETS / "compass" / "app.js")
 
 
 @require_GET
@@ -79,8 +81,12 @@ def error(message, status=400):
     return JsonResponse({"error": message}, status=status)
 
 
-@require_POST
+@require_http_methods(["GET", "POST"])
+@never_cache
+@ensure_csrf_cookie
 def session(request):
+    if request.method == "GET":
+        return JsonResponse({"authenticated": request.user.is_authenticated})
     data = payload(request)
     action = data.get("action")
     if action == "logout":

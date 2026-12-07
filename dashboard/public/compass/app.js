@@ -11,7 +11,11 @@ async function request(url, data) {
   }
   const response = await fetch(url, options);
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || "Compass couldn’t complete that request. Try again.");
+  if (!response.ok) {
+    const error = new Error(result.error || "Compass couldn’t complete that request. Try again.");
+    error.status = response.status;
+    throw error;
+  }
   return result;
 }
 
@@ -73,6 +77,7 @@ if (get("account-form")) {
     button.disabled = true;
     status("account-status", "");
     try {
+      await request("/owner/session");
       await request("/owner/session", signup
         ? { action: "signup", username, password1: password, password2: confirm }
         : { action: "login", username, password });
@@ -227,5 +232,16 @@ if (get("workspace")) {
     }
   });
 
-  request("/owner/workspace").then(render).catch((error) => status("workspace-status", error.message, true));
+  request("/owner/session")
+    .then(({ authenticated }) => {
+      if (!authenticated) {
+        location.replace("/account");
+        return;
+      }
+      return request("/owner/workspace").then(render);
+    })
+    .catch((error) => {
+      if (error.status === 401) location.replace("/account");
+      else status("workspace-status", error.message, true);
+    });
 }

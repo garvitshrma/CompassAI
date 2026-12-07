@@ -50,6 +50,7 @@ services:
     #   the log shows "WORKER TIMEOUT" with no traceback. uvicorn had no such
     #   default, so this is a failure mode introduced by the Django port.
     startCommand: >
+      python manage.py migrate --noinput &&
       gunicorn compass.wsgi:application
       --bind 0.0.0.0:$PORT
       --workers 1

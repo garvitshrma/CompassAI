@@ -7,6 +7,7 @@ COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY backend/ .
+COPY dashboard/public/ owner_ui/
 COPY widget/compass-widget.js .
 
 RUN python -c "from core.retrieval import model; model(); print('embedder cached')"

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "outputDirectory": "public",
+  "cleanUrls": true,
+  "rewrites": [
+    {
+      "source": "/owner/:path*",
+      "destination": "https://compassai-fm0k.onrender.com/owner/:path*"
+    },
+    {
+      "source": "/embed/:path*",
+      "destination": "https://compassai-fm0k.onrender.com/embed/:path*"
+    },
+    {
+      "source": "/compass-widget.js",
+      "destination": "https://compassai-fm0k.onrender.com/compass-widget.js"
+    }
+  ]
+}
