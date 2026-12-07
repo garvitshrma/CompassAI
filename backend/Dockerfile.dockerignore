@@ -1,0 +1,11 @@
+*
+!backend/
+!backend/**
+!widget/
+!widget/compass-widget.js
+backend/.model_cache/
+backend/backups/
+backend/sites/
+backend/pages/
+**/__pycache__/
+**/.env

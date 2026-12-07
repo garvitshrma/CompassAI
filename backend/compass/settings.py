@@ -1,38 +1,3 @@
-"""
-===============================================================================
- compass/settings.py — the configuration that FastAPI simply did not have.
-===============================================================================
-
-This file has no FastAPI counterpart. In api.py, configuration was scattered:
-`FastAPI(title=...)` set up the app, `app.add_middleware(CORSMiddleware, ...)`
-configured CORS, and `os.environ.get(...)` was read inline wherever a secret was
-needed. Django centralises all of it here and loads it exactly once, before any
-of your code runs.
-
-That is the single biggest mental shift in this port: Django is CONFIGURED, then
-run. FastAPI is just run.
-
--------------------------------------------------------------------------------
- WHAT IS DELIBERATELY ABSENT, AND WHY
--------------------------------------------------------------------------------
-There is NO DATABASE configured here, and no django.contrib.auth, admin,
-sessions or messages. That is not an oversight — it is the point of this step.
-
-We are changing ONE variable (the web framework) while storage stays exactly as
-it was: chunks.json + embeddings.npy on disk, loaded into the STATE dict. If we
-added Postgres in the same commit and something broke, we would not know which
-change broke it.
-
-So Django runs here in "no database" mode. It supports this fine, as long as you
-do not install any app that expects a DB. The section marked STEP 2 below is
-what you uncomment when we move to Postgres + pgvector, and that is also the
-moment the admin panel and auth become available.
-
- read more:
-   settings reference ... https://docs.djangoproject.com/en/5.1/ref/settings/
-   DRF settings ......... https://www.django-rest-framework.org/api-guide/settings/
-"""
-
 # Same reasoning as the top of the old api.py: load the .env file into
 # os.environ BEFORE anything reads a secret. Here it matters even more, because
 # this module is evaluated by Django during startup, before any view exists.
@@ -59,9 +24,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # ---- secrets and environment -----------------------------------------------
 # Django refuses to start without a SECRET_KEY. It signs cookies and tokens.
-# Nothing in Compass currently uses signing, but Django checks for it anyway, so
-# we supply one. The fallback is clearly marked as dev-only; in production Render
-# sets the real value as an environment variable.
+# Set a durable value for deployed owner sessions.
 SECRET_KEY = os.environ.get(
     "DJANGO_SECRET_KEY", "dev-only-insecure-key-change-in-production"
 )
@@ -72,11 +35,6 @@ SECRET_KEY = os.environ.get(
 # .get("DEBUG"))` would be True even for "False", a classic bug.
 DEBUG = os.environ.get("DJANGO_DEBUG", "true").lower() == "true"
 
-# ALLOWED_HOSTS is a Host-header allowlist, Django's defence against HTTP Host
-# header poisoning. FastAPI has no equivalent check by default.
-# "*" is acceptable here because this service is a public read-mostly API with
-# no cookie-based sessions and no password reset emails — the attacks the
-# allowlist defends against need one of those to be meaningful.
 ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "*").split(",")
 
 # ---- applications ----------------------------------------------------------
@@ -86,17 +44,13 @@ ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "*").split(",")
 INSTALLED_APPS = [
     # staticfiles is needed only so DRF's browsable API (our replacement for
     # FastAPI's /docs) can serve its CSS. It needs no database.
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
     "django.contrib.staticfiles",
     "corsheaders",            # the CORS middleware package
     "rest_framework",         # DRF: serializers, @api_view, Response
     "navigator",              # our own app — the ported endpoints
-    # ---- STEP 2 (Postgres + pgvector) will add: ----------------------------
-    # "django.contrib.contenttypes",   # required by auth
-    # "django.contrib.auth",           # users, permissions
-    # "django.contrib.sessions",       # login sessions for the dashboard
-    # "django.contrib.messages",       # required by admin
-    # "django.contrib.admin",          # the free CRUD dashboard
-    # "pgvector.django",               # VectorField + CosineDistance
 ]
 
 # ---- middleware ------------------------------------------------------------
@@ -113,14 +67,9 @@ MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.security.SecurityMiddleware",
-    # Not included, because they all require a database and we have none yet:
-    #   SessionMiddleware, AuthenticationMiddleware, MessageMiddleware,
-    #   CsrfViewMiddleware
-    # CSRF deserves a word: it protects form posts made by a logged-in browser
-    # session. Compass has no sessions and no cookies, so there is no session for
-    # an attacker to ride — the token would add nothing. When the dashboard
-    # arrives in step 2 it WILL need CsrfViewMiddleware; the /query and /ingest
-    # API endpoints will stay exempt, which is what DRF's APIView does anyway.
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
 ]
 
 # ---- CORS ------------------------------------------------------------------
@@ -147,11 +96,20 @@ APPEND_SLASH = False
 WSGI_APPLICATION = "compass.wsgi.application"
 
 # ---- database --------------------------------------------------------------
-# An empty dict is the documented way to tell Django "this project has no
-# database". Any ORM query would now raise, which is a useful guardrail: it
-# means nothing can quietly start depending on a DB before we deliberately add
-# one in step 2.
-DATABASES = {}
+DATABASES = {"default": {
+    "ENGINE": "django.db.backends.sqlite3",
+    "NAME": os.environ.get("COMPASS_DB_PATH", BASE_DIR / "sites" / "owners.sqlite3"),
+}}
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+]
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
 
 # ---- templates -------------------------------------------------------------
 # Needed only by DRF's browsable API. APP_DIRS=True lets Django find templates
@@ -197,25 +155,6 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.AllowAny"],
 
-    # THESE TWO LINES ARE NOT OPTIONAL, and they are a good example of why you
-    # test a port instead of assuming it works.
-    #
-    # DRF populates `request.user` on every request. When no authentication
-    # class produces a user it falls back to UNAUTHENTICATED_USER, whose default
-    # is django.contrib.auth.models.AnonymousUser — and merely IMPORTING that
-    # module pulls in django.contrib.contenttypes' models. With auth not in
-    # INSTALLED_APPS (we have no database yet), that import blows up with:
-    #
-    #   RuntimeError: Model class django.contrib.contenttypes.models.ContentType
-    #   doesn't declare an explicit app_label and isn't in an application in
-    #   INSTALLED_APPS
-    #
-    # — on EVERY request, as a 500, with a traceback that points at Django
-    # internals and mentions nothing about authentication. Setting these to None
-    # tells DRF "there is no user concept here", which is the truth today.
-    #
-    # Step 2 installs django.contrib.auth for the dashboard; at that point both
-    # lines can simply be deleted and the defaults become correct again.
     "UNAUTHENTICATED_USER": None,
     "UNAUTHENTICATED_TOKEN": None,
     # JSON only in production. The browsable HTML API is a development

@@ -22,8 +22,20 @@ the wrong method gets an automatic 405 Method Not Allowed.
 """
 
 from django.urls import include, path
+from navigator import owner_views as owner
 
 urlpatterns = [
+    path("", owner.landing),
+    path("account", owner.account),
+    path("dashboard", owner.dashboard),
+    path("compass/style.css", owner.stylesheet),
+    path("compass/app.js", owner.javascript),
+    path("compass-widget.js", owner.widget),
+    path("owner/session", owner.session),
+    path("owner/workspace", owner.workspace),
+    path("owner/crawl", owner.crawl_website),
+    path("embed/<uuid:public_id>/config", owner.widget_config),
+    path("embed/<uuid:public_id>/query", owner.widget_query),
     # Everything lives at the root, with no prefix, because the widget already
     # deployed on live customer sites calls https://<host>/query directly. A
     # prefix like /api/ would be tidier but would break every embedded widget in

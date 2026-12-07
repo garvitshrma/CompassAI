@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Compass AI helps visitors get answers and find their way around your website.">
+<title>Dashboard · Compass AI</title>
+<link rel="stylesheet" href="/compass/style.css">
+<script src="/compass/app.js" defer></script>
+</head>
+<body class="dashboard-page">
+<div class="workspace-shell" id="workspace">
+  <aside class="sidebar"><a class="brand" href="/" aria-label="Compass AI home"><span class="mark" aria-hidden="true">✧</span> Compass<span class="brand-ai">AI</span></a>
+    <nav aria-label="Workspace"><p class="eyebrow">WORKSPACE</p><button class="nav-item active" data-tab="knowledge" aria-current="page"><span>▤</span> Knowledge</button><button class="nav-item" data-tab="appearance"><span>◐</span> Appearance</button><button class="nav-item" data-tab="installation"><span>⌘</span> Installation</button></nav>
+    <div class="sidebar-bottom"><div class="avatar" id="avatar">C</div><div><strong id="username">Workspace</strong><button class="text-button" id="logout">Sign out</button></div></div>
+  </aside>
+  <div class="workspace-main">
+    <header class="dash-head"><span>Workspace <span class="crumb">/</span> <strong id="breadcrumb">Knowledge</strong></span><span class="live"><i></i> Compass widget</span></header>
+    <main class="dash-content">
+      <div class="dash-title"><div><p class="eyebrow">YOUR COMPASS</p><h1 id="section-title">Knowledge</h1><p id="section-subtitle">Manage the information Compass uses to guide your visitors.</p></div><button type="submit" form="settings" class="button primary" id="save" disabled>Save changes</button></div>
+      <p id="workspace-status" role="status" class="status workspace-status"></p>
+      <div class="dash-grid">
+        <form id="settings">
+          <section id="knowledge" class="tab-panel">
+            <article class="card"><div class="card-heading"><span class="feature-icon">◎</span><div><h2>Website source</h2><p>Index public pages from your website.</p></div></div>
+              <label for="website">Website URL</label><div class="field-row"><input type="url" id="website" name="website" placeholder="https://example.com" maxlength="200"><button class="button secondary" type="button" id="crawl" disabled>Index website</button></div>
+              <p class="hint" id="crawl-state">No website indexed yet.</p>
+            </article>
+            <article class="card"><div class="card-heading"><span class="feature-icon">✎</span><div><h2>Custom knowledge</h2><p>Add details Compass can share with visitors.</p></div></div>
+              <label for="knowledge-text">Knowledge text</label><textarea id="knowledge-text" name="knowledge" rows="10" maxlength="16000" placeholder="What are your opening hours?&#10;We’re open Monday to Friday, 9 am to 6 pm."></textarea>
+              <p class="hint">Add notes or question-and-answer pairs. Leave a blank line between entries.</p>
+            </article>
+          </section>
+          <section id="appearance" class="tab-panel" hidden>
+            <article class="card"><div class="card-heading"><span class="feature-icon">◐</span><div><h2>Widget appearance</h2><p>Set how Compass looks and welcomes visitors.</p></div></div>
+              <label>Widget name<input name="name" required maxlength="60"></label>
+              <label>Welcome message<textarea name="greeting" required maxlength="240" rows="3"></textarea></label>
+              <label>Accent color<input name="accent" placeholder="Use website theme" pattern="#[0-9a-fA-F]{6}" maxlength="7"></label>
+              <p class="hint">Leave blank to use the website theme. Or enter a hex color such as #6348e5.</p>
+              <label>Widget position<select name="side"><option value="right">Bottom right</option><option value="left">Bottom left</option></select></label>
+            </article>
+          </section>
+          <section id="installation" class="tab-panel" hidden>
+            <article class="card"><div class="card-heading"><span class="feature-icon">⌘</span><div><h2>Embed your Compass</h2><p>Paste this script before the closing body tag on every page where Compass should appear.</p></div></div>
+              <label for="embed-code">Embed code</label><textarea id="embed-code" rows="5" readonly></textarea>
+              <button class="button secondary" id="copy" type="button">Copy code</button>
+            </article>
+          </section>
+        </form>
+        <aside class="preview">
+          <div class="preview-head"><h2>Widget preview</h2><span>Saved knowledge</span></div>
+          <div class="preview-stage" id="preview-stage">
+            <div class="preview-chat">
+              <div class="chat-title"><span class="chat-mark">✧</span><div><strong id="preview-name">Compass</strong><small>Powered by Compass AI</small></div></div>
+              <div id="preview-response" class="chat-body" aria-live="polite"><p id="preview-greeting">Hi! Ask me a question and I’ll help you find your way.</p></div>
+              <form id="preview-form" class="chat-form"><input aria-label="Test question" placeholder="Ask a test question" maxlength="500" required><button aria-label="Send test question" disabled>↑</button></form>
+            </div>
+          </div>
+          <p class="hint">Save changes, then ask a question to test what visitors will hear.</p>
+        </aside>
+      </div>
+    </main>
+  </div>
+</div>
+</body></html>

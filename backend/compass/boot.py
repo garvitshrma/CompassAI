@@ -64,6 +64,13 @@ _warm_lock = threading.Lock()
 _warmed = False
 
 
+def language_client():
+    from groq import Groq
+
+    key = os.environ.get("GROQ_API_KEY")
+    return Groq(api_key=key, timeout=8.0, max_retries=1) if key else None
+
+
 def warm():
     """Load the embedder, the site indexes and the Groq client. Idempotent."""
     global _warmed
@@ -86,7 +93,6 @@ def warm():
         # module scope means `manage.py check` and friends stay fast and do not
         # need the heavy dependencies resolved just to validate settings.
         from core.retrieval import load_all_sites, model
-        from groq import Groq
 
         from navigator.state import STATE
 
@@ -113,7 +119,7 @@ def warm():
         # where 429s are routine, the SDK's default max_retries=2 with backoff
         # turns one slow call into three sequential attempts, and the visitor
         # experiences that as the widget hanging.
-        STATE["llm"] = Groq(api_key=key, timeout=8.0, max_retries=1)
+        STATE["llm"] = language_client()
 
         _warmed = True
         log.info("ready. %d site(s): %s", len(STATE["sites"]), list(STATE["sites"]))

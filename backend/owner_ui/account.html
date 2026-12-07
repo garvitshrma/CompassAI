@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Compass AI helps visitors get answers and find their way around your website.">
+<title>Your account · Compass AI</title>
+<link rel="stylesheet" href="/compass/style.css">
+<script src="/compass/app.js" defer></script>
+</head>
+<body class="account-page">
+<header class="site-head wrap"><a class="brand" href="/" aria-label="Compass AI home"><span class="mark" aria-hidden="true">✧</span> Compass<span class="brand-ai">AI</span></a><a href="/">Back to home</a></header>
+<main class="auth-layout wrap">
+  <section class="auth-intro"><p class="eyebrow">COMPASS AI</p><h1>A better way<br>to <em>find things.</em></h1><p class="lead">Manage the knowledge, look, and feel of your website’s AI guide.</p><div class="auth-orbit" aria-hidden="true">✧</div></section>
+  <section class="auth-card">
+    <p class="eyebrow">YOUR WORKSPACE</p><h2 id="account-title">Welcome back</h2>
+    <p id="account-description">Sign in to manage your Compass.</p>
+    <form id="account-form">
+      <label>Username<input name="username" autocomplete="username" required maxlength="150" placeholder="your-username"></label>
+      <label>Password<input name="password" type="password" autocomplete="current-password" required placeholder="Your password"></label>
+      <label id="confirmation" hidden>Confirm password<input name="confirm" type="password" autocomplete="new-password"></label>
+      <p id="password-help" class="hint" hidden>Use at least 8 characters and avoid common passwords.</p>
+      <p class="status" id="account-status" role="status"></p>
+      <button class="button primary" id="account-submit">Sign in</button>
+    </form>
+    <p class="switch"><span id="account-switch-label">New to Compass?</span> <a id="account-switch" href="/account?mode=signup">Create an account</a></p>
+  </section>
+</main>
+</body></html>

@@ -1,40 +1,29 @@
-# dashboard
+# Compass owner dashboard
 
-The site-owner dashboard: React + Vite + Tailwind. **Not built yet** — this
-folder is a placeholder so the layout is visible in git (git tracks files, not
-directories, so an empty folder would simply not exist in a clone).
+Django serves the landing page at `/`, username and password accounts at
+`/account`, and the owner dashboard at `/dashboard`. The interface lives in
+`backend/owner_ui/`.
 
-## What goes here
+From the repository root, with the backend dependencies installed and
+`GROQ_API_KEY` configured in `.env`:
 
-A standalone Vite app that talks to the Django backend over HTTP. It is where a
-site owner will:
-
-- sign up and register a site
-- see what Compass has indexed (pages, sections, last crawl)
-- add facts the crawler cannot find ("fees are X", "contact Y for admissions")
-- get the script tag to paste into their site
-
-## What does NOT go here
-
-**The widget.** `widget/compass-widget.js` is deliberately dependency-free
-vanilla JS, because it gets injected into other people's pages — it cannot
-carry React, and it has to survive inside a Shadow DOM on a site whose own
-React version you do not control. The dashboard and the widget are two separate
-frontends that happen to talk to the same API.
-
-**Django templates.** Django does not serve this app. It builds to static files
-and deploys separately (Vercel), exactly like the existing frontend work.
-
-## When it gets built
-
-Step 4 of the current plan, after the move to Postgres + pgvector. It needs
-real tables to read and write, and `django.contrib.auth` for accounts — neither
-of which exists yet.
-
-## Setup, when the time comes
-
+```sh
+python backend/manage.py migrate
+python backend/manage.py runserver
 ```
-npm create vite@latest . -- --template react
-npm install
-npm run dev
-```
+
+Open http://127.0.0.1:8000 and create an account. In **Knowledge**, add notes
+or question-and-answer pairs. Put each question on its own line, the answer
+below it, and a blank line between entries. Save, then ask the preview a
+question. To add website content, enter a public URL and select **Index
+website**. Compass indexes public HTML pages it can fetch from that site.
+
+**Appearance** controls the widget name, greeting, accent, and launcher
+position. **Installation** gives you the script to paste before your site's
+closing body tag. The embed uses the origin serving the dashboard. Use a
+public HTTPS origin when installing it on a public website.
+
+Owner accounts and knowledge are stored in `backend/sites/owners.sqlite3`
+by default. For a deployment, mount durable storage there or point
+`COMPASS_DB_PATH` to a SQLite file on a durable volume and run migrations
+before starting Django. Docker Compose runs migrations on startup.

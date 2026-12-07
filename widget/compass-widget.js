@@ -39,6 +39,7 @@
  *      <script src="compass-widget.js" data-api="https://your-api.example"></script>
  *
  *  ATTRIBUTES
+ *      data-compass      dashboard embed ID
  *      data-api          API base URL
  *      data-site         site_id to query  (default location.hostname)
  *      data-name         title in the header
@@ -50,7 +51,7 @@
  *  whole widget with one CSS rule without reaching into the shadow root.
  * ======================================================================== */
 
-(function () {
+(async function () {
   "use strict";
 
   // document.currentScript is the <script> executing right now — how we read
@@ -59,14 +60,32 @@
   const me = document.currentScript;
   const d = (k, fb) => (me && me.dataset[k]) || fb;
 
-  const API = d("api", "https://compassai-fm0k.onrender.com");
+  const managedId = d("compass", "");
+  if (managedId && !/^[0-9a-f-]{36}$/i.test(managedId)) return;
+  const API = d("api", managedId ? new URL(me.src).origin : "https://compassai-fm0k.onrender.com");
+  const endpoint = managedId ? API + "/embed/" + managedId : API;
+  let config = {};
+  if (managedId) {
+    try {
+      const response = await fetch(endpoint + "/config", { credentials: "omit" });
+      if (response.ok) config = await response.json();
+    } catch {
+      // The launcher can still open with defaults when configuration is unavailable.
+    }
+  }
+  if (!document.body || document.getElementById("compass-bot")) return;
   // location.hostname is what makes one script tag work on any site: the
   // server normalises it (strips www, port, case) into a site_id.
   const SITE = d("site", location.hostname);
-  const NAME = d("name", "Ask this site");
+  const NAME = config.name || d("name", "Ask this site");
+  const GREETING = config.greeting || "Ask about this site and I'll point you to the right place.";
   const ACCENT = d("accent", "var(--brand-sky, var(--accent-ink, #28a9e2))");
-  const LEFT = d("side", "right") === "left";
-  const SUGGESTIONS = d("suggestions", "How do I join?|What projects are there?|Who do I contact?")
+  const LEFT = (config.side || d("side", "right")) === "left";
+  const siteStyle = getComputedStyle(document.body);
+  const rootStyle = getComputedStyle(document.documentElement);
+  const computedBackground = siteStyle.backgroundColor === "rgba(0, 0, 0, 0)"
+    ? rootStyle.backgroundColor : siteStyle.backgroundColor;
+  const SUGGESTIONS = d("suggestions", managedId ? "" : "How do I join?|What projects are there?|Who do I contact?")
     .split("|").map(s => s.trim()).filter(Boolean).slice(0, 3);
 
   // ---- mount -------------------------------------------------------------
@@ -78,6 +97,16 @@
   host.style.cssText =
     "position:fixed;z-index:2147483647;bottom:22px;" +
     (LEFT ? "left:22px;" : "right:22px;");
+  if (managedId) {
+    host.style.setProperty("--compass-font", siteStyle.fontFamily);
+    if (computedBackground !== "rgba(0, 0, 0, 0)") {
+      host.style.setProperty("--compass-surface", computedBackground);
+      host.style.setProperty("--compass-text", siteStyle.color);
+    }
+    const link = document.querySelector("main a[href], a[href]");
+    const detectedAccent = link ? getComputedStyle(link).color : "#6348e5";
+    host.style.setProperty("--compass-accent", config.accent || detectedAccent);
+  }
   document.body.appendChild(host);
   const root = host.attachShadow({ mode: "open" });
 
@@ -91,16 +120,16 @@
          site's names to this widget's roles is in ONE place. Re-point these
          and the whole widget re-skins. */
       :host {
-        --w-bg:      var(--surface, #0d141a);
-        --w-deep:    var(--deep-950, #0c1c2b);
-        --w-page:    var(--background, #05080b);
-        --w-fg:      var(--foreground, #ffffff);
-        --w-muted:   var(--muted, #ffffffb8);
-        --w-line:    var(--border, #ffffff2e);
+        --w-bg:      var(--surface, var(--compass-surface, #0d141a));
+        --w-deep:    var(--deep-950, var(--compass-surface, #0c1c2b));
+        --w-page:    var(--background, var(--compass-surface, #05080b));
+        --w-fg:      var(--foreground, var(--compass-text, #ffffff));
+        --w-muted:   var(--muted, var(--compass-text, #ffffffb8));
+        --w-line:    var(--border, color-mix(in srgb, var(--w-fg) 25%, transparent));
         --w-grid:    var(--grid-line, #ffffff1a);
-        --w-accent:  ${ACCENT};
-        --w-accent-2: var(--sky-300, #7cc9ee);
-        --w-ui:      var(--font-phantom, ui-sans-serif, system-ui, sans-serif);
+        --w-accent:  ${managedId ? "var(--compass-accent)" : ACCENT};
+        --w-accent-2: var(--sky-300, var(--compass-accent, #7cc9ee));
+        --w-ui:      var(--font-phantom, var(--compass-font, ui-sans-serif, system-ui, sans-serif));
         --w-display: var(--font-zarathustra, var(--font-phantom, Georgia, serif));
         --w-shadow:  var(--shadow-dd, 0 8px 32px #0009);
       }
@@ -307,18 +336,18 @@
     <div class="panel" part="panel">
       <header>
         <span class="core" aria-hidden="true"></span>
-        <span class="title">${NAME}</span>
+        <span class="title">${escapeHtml(NAME)}</span>
         <button class="shut" type="button" aria-label="Close">&times;</button>
       </header>
       <div class="line" aria-hidden="true"></div>
       <div class="body">
-        <div class="answer muted">Ask about this site and I'll point you to the right place.</div>
+        <div class="answer muted">${escapeHtml(GREETING)}</div>
       </div>
-      <div class="chips">
+      <div class="chips" ${SUGGESTIONS.length ? "" : 'style="display:none"'}>
         ${SUGGESTIONS.map(s => `<button class="chip" type="button">${s.replace(/[<>&"]/g, "")}</button>`).join("")}
       </div>
       <form>
-        <input type="text" placeholder="Ask a question" autocomplete="off" aria-label="Your question" />
+        <input type="text" placeholder="Ask a question" autocomplete="off" maxlength="500" aria-label="Your question" />
         <button class="send" type="submit" aria-label="Send">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -328,7 +357,7 @@
       </form>
     </div>
 
-    <button class="fab" type="button" aria-label="${NAME}">
+    <button class="fab" type="button" aria-label="${escapeHtml(NAME)}">
       <svg viewBox="0 0 40 40" aria-hidden="true">
         <!-- depth rings: the chart you read a sounding off -->
         <circle cx="20" cy="20" r="15" fill="none" stroke="var(--w-line)" stroke-width="1"/>
@@ -432,12 +461,13 @@
   }
 
   async function ask(q) {
+    if (sendBtn.disabled) return;
     chips.style.display = "none";          // they have served their purpose
     panel.classList.add("thinking");        // the core starts pinging
     say("Sounding…", true);
     sendBtn.disabled = true;
     try {
-      const res = await fetch(API + "/query", {
+      const res = await fetch(endpoint + "/query", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ query: q, site_id: SITE }),
@@ -445,7 +475,7 @@
       const data = await res.json();
 
       if (!data.found) {
-        say(escapeHtml(data.reason || "I don't have anything on that."), true);
+        say(escapeHtml(data.reason || data.error || "I don't have anything on that."), true);
         return;
       }
 
@@ -457,7 +487,7 @@
       // Without this a same-page answer reads as a different page and the
       // visitor gets a pointless link to where they already are.
       const samePage = !data.url ||
-        data.url.replace(/\/$/, "") === location.href.replace(/\/$/, "").split("#")[0];
+        data.url.replace(/\/$/, "") === location.href.split("#")[0].replace(/\/$/, "");
 
       if (samePage) {
         // ANSWER-ONLY CHUNKS: a fact typed by a human has no selector, because
@@ -506,7 +536,8 @@
     sessionStorage.removeItem("compass_target");
     // After load, so the target element exists and images have settled enough
     // for scrollIntoView to land in the right place.
-    addEventListener("load", () => setTimeout(() => highlight(pending), 450));
+    if (document.readyState === "complete") setTimeout(() => highlight(pending), 450);
+    else addEventListener("load", () => setTimeout(() => highlight(pending), 450), { once: true });
   } else if (pending) {
     sessionStorage.removeItem("compass_target");
   }
