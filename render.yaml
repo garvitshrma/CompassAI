@@ -23,7 +23,6 @@ services:
     # became `from core.retrieval import model`.
     buildCommand: |
       pip install -r requirements.txt
-      python -c "from core.retrieval import model; model(); print('embedder cached')"
       cd ../frontend && npm ci && npm run build
 
     # ---- was: uvicorn api:app --host 0.0.0.0 --port $PORT ------------------
@@ -69,6 +68,10 @@ services:
       # owner database is a SQLite file that every deploy wipes.
       - key: DATABASE_URL
         sync: false
+      # The local embedding model needs ~250MB and gets the process killed on a
+      # 512MB instance. "off" = lexical search + LLM, about 80MB in total.
+      - key: COMPASS_EMBEDDINGS
+        value: "off"
 
       # ---- required by Django ------------------------------------------
       # Django will not start without a SECRET_KEY. generateValue makes Render

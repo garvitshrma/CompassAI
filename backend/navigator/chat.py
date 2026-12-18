@@ -7,7 +7,7 @@ from functools import lru_cache
 from rapidfuzz import fuzz
 
 from core.answer import LLM_MODEL
-from core.retrieval import _encode, build_text, search
+from core.retrieval import EMBEDDINGS_ON, _encode, build_text, search
 from navigator.state import STATE
 
 log = logging.getLogger("compass")
@@ -53,8 +53,16 @@ def normalize(value):
     return " ".join(re.findall(r"\w+", value.casefold()))
 
 
+def stem(word):
+    """Fold simple English endings so "refund" matches "refunds" and "offering"."""
+    for suffix in ("ing", "es", "ed", "s"):
+        if len(word) > len(suffix) + 2 and word.endswith(suffix):
+            return word[: -len(suffix)]
+    return word
+
+
 def keywords(value):
-    return set(normalize(value).split()) - STOP_WORDS
+    return {stem(word) for word in normalize(value).split()} - STOP_WORDS
 
 
 def lexical_score(question, section):
@@ -119,11 +127,15 @@ def answer(workspace, question, history):
     client = STATE["llm"]
     if client is not None:
         try:
-            semantic = search(target, *embedded(json.dumps(sections)), k=5)
-            candidates = [section for score, section in ranked[:3] if score >= .4]
-            for section, score in semantic:
-                if score >= .28 and section not in candidates:
-                    candidates.append(section)
+            if EMBEDDINGS_ON:
+                candidates = [section for score, section in ranked[:3] if score >= .4]
+                for section, score in search(target, *embedded(json.dumps(sections)), k=5):
+                    if score >= .28 and section not in candidates:
+                        candidates.append(section)
+            else:
+                # Without embeddings, hand the model a wider lexical shortlist
+                # and let it judge relevance.
+                candidates = [section for score, section in ranked[:6] if score >= .2]
             if candidates:
                 payload = {
                     "question": question,

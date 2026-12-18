@@ -89,7 +89,7 @@ def warm():
         # in numpy and fastembed, which are slow to import. Keeping them out of
         # module scope means `manage.py check` and friends stay fast and do not
         # need the heavy dependencies resolved just to validate settings.
-        from core.retrieval import load_all_sites, model
+        from core.retrieval import EMBEDDINGS_ON, load_all_sites, model
 
         from navigator.state import STATE
 
@@ -98,7 +98,10 @@ def warm():
         # Calling model() and discarding the result is the warm-up: it forces
         # the lazy singleton in retrieval.py to load the ONNX model now, on our
         # time, instead of on the first visitor's.
-        model()
+        if EMBEDDINGS_ON:
+            model()
+        else:
+            log.info("low-memory mode: embeddings off, lexical search only")
 
         STATE["sites"] = load_all_sites()
 

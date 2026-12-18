@@ -74,7 +74,15 @@ from rapidfuzz import fuzz
 # fastembed runs sentence-transformer models through ONNX Runtime instead of
 # PyTorch. See EMBED_MODEL below for why that choice is load-bearing.
 # read more: https://qdrant.github.io/fastembed/
-from fastembed import TextEmbedding
+# fastembed (and the onnxruntime it pulls in) is imported lazily inside model():
+# importing it alone costs tens of MB, and low-memory mode never needs it.
+
+# LOW-MEMORY MODE. The ONNX embedder needs a few hundred MB of RAM once loaded,
+# which does not fit next to Django on a 512MB free server: the process gets
+# killed mid-request. With COMPASS_EMBEDDINGS=off the model is never loaded and
+# search() ranks on the fuzzy lexical signal alone, rescaled so the existing
+# score thresholds still apply. Default stays "on" for machines with the RAM.
+EMBEDDINGS_ON = os.environ.get("COMPASS_EMBEDDINGS", "on").strip().lower() not in {"off", "0", "false", "no"}
 
 # WAS: SITES_DIR = Path("sites")
 #
@@ -195,7 +203,10 @@ def model():
     one-second load.
     """
     global _model
+    if not EMBEDDINGS_ON:
+        raise RuntimeError("embeddings are off (COMPASS_EMBEDDINGS=off)")
     if _model is None:
+        from fastembed import TextEmbedding
         # cache_dir is what keeps the weights out of ephemeral /tmp. See the
         # MODEL_CACHE comment above — this is a cold-start fix, not a tidiness one.
         _model = TextEmbedding(model_name=EMBED_MODEL, cache_dir=str(MODEL_CACHE))
@@ -231,6 +242,9 @@ def _encode(texts):
       cosine similarity on every query forever after.
       read more: https://en.wikipedia.org/wiki/Cosine_similarity
     """
+    if not EMBEDDINGS_ON:
+        # Placeholder rows keep the "row i is chunk i" invariant without a model.
+        return np.zeros((len(texts), 1), dtype=np.float32)
     vecs = np.array(list(model().embed(texts)), dtype=np.float32)
 
     # np.linalg.norm computes each vector's length (its L2 / Euclidean norm).
@@ -391,6 +405,9 @@ def embed_site(site_id):
     # invariant "row i of the matrix IS chunks[i]". Everything downstream
     # depends on that.
     vecs = _encode([build_text(c) for c in chunks])
+    if not EMBEDDINGS_ON:
+        # Never overwrite real cached embeddings with placeholders.
+        return chunks, vecs
 
     # .npy is NumPy's own binary format. Compared to saving as JSON it is far
     # smaller (raw float32 bytes, no text encoding) and loads near-instantly
@@ -479,7 +496,9 @@ def search(query, chunks, vecs, k=3, debug=False):
     Returns: a list of (chunk_dict, score) tuples, best first.
     """
     # ---- SIGNAL 1: semantic similarity -----------------------------------
-    q = embed_query(query)
+    sem = None
+    if EMBEDDINGS_ON:
+        q = embed_query(query)
 
     # `@` is Python's matrix-multiplication operator (added in Python 3.5).
     # Shapes: (N, 384) @ (384,) -> (N,)
@@ -488,7 +507,7 @@ def search(query, chunks, vecs, k=3, debug=False):
     # normalised to unit length in _encode, each result IS the cosine similarity,
     # bounded in [-1, 1] and in practice roughly [0, 1] for real text.
     # read more: https://peps.python.org/pep-0465/
-    sem = vecs @ q
+        sem = vecs @ q
 
     # ---- SIGNAL 2: fuzzy lexical similarity ------------------------------
     lean = strip_filler(query)
@@ -527,6 +546,10 @@ def search(query, chunks, vecs, k=3, debug=False):
     # ---- the blend -------------------------------------------------------
     # All three are NumPy arrays of length N, so this single line does N
     # multiply-adds elementwise in C. No loop.
+    if sem is None:
+        # Low-memory mode: the lexical signal stands in for the semantic one, so
+        # combined stays on the same 0..1 scale the confidence floors expect.
+        sem = lex
     combined = W_SEMANTIC * sem + W_LEXICAL * lex + bonus
 
     # ---- pick the winners ------------------------------------------------
