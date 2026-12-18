@@ -563,12 +563,17 @@
         signal: AbortSignal.timeout?.(25000),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error);
+      if (!response.ok) {
+        const failure = new Error(data.error);
+        failure.fromServer = Boolean(data.error);
+        throw failure;
+      }
       pending.remove();
       remember({ role: "assistant", text: data.found ? data.explanation : data.reason,
         url: data.url, heading: data.heading, selector: data.selector });
-    } catch {
-      pending.querySelector(".bubble").textContent = "Compass couldn’t connect. Please try again.";
+    } catch (failure) {
+      pending.querySelector(".bubble").textContent = failure.fromServer
+        ? failure.message : "Compass couldn’t connect. Please try again.";
       if (!input.value) input.value = question;
     } finally {
       panel.classList.remove("thinking");

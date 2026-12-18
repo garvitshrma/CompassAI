@@ -33,6 +33,9 @@ urlpatterns = [
     path("owner/session", owner.session),
     path("owner/workspace", owner.workspace),
     path("owner/crawl", owner.crawl_website),
+    path("owner/verify", owner.verify_website),
+    path("owner/verification/rotate", owner.rotate_token),
+    path("owner/insights", owner.insights),
     path("embed/<uuid:public_id>/config", owner.widget_config),
     path("embed/<uuid:public_id>/query", owner.widget_query),
     # Everything lives at the root, with no prefix, because the widget already

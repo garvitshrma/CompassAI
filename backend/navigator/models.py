@@ -1,7 +1,14 @@
+import secrets
 import uuid
 
 from django.conf import settings
 from django.db import models
+
+
+def new_verification_token():
+    """A public, per-workspace proof token. It is not a secret: it is meant to be
+    published on the owner's site (meta tag, file or DNS record)."""
+    return secrets.token_hex(16)
 
 
 class Workspace(models.Model):
@@ -16,3 +23,29 @@ class Workspace(models.Model):
     indexed_website = models.URLField(blank=True)
     sections = models.JSONField(default=list, blank=True)
     crawled_at = models.DateTimeField(null=True, blank=True)
+
+    # ---- ownership verification ------------------------------------------
+    # A workspace is verified for exactly one domain. Changing the website to
+    # another domain makes `verified_domain` stale, which counts as unverified.
+    verification_token = models.CharField(max_length=64, default=new_verification_token)
+    verified_domain = models.CharField(max_length=253, blank=True)
+    verification_method = models.CharField(max_length=10, blank=True)
+    verified_at = models.DateTimeField(null=True, blank=True)
+
+    # ---- installation detection ------------------------------------------
+    # Updated when the widget loads from the verified domain.
+    last_seen_origin = models.CharField(max_length=300, blank=True)
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+
+
+class VisitorQuestion(models.Model):
+    """One question asked through the widget. Kept so owners can see what
+    visitors look for and what Compass could not answer."""
+    workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE, related_name="questions")
+    question = models.CharField(max_length=500)
+    found = models.BooleanField()
+    preview = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
