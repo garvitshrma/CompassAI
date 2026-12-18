@@ -24,6 +24,7 @@ services:
     buildCommand: |
       pip install -r requirements.txt
       python -c "from core.retrieval import model; model(); print('embedder cached')"
+      cd ../frontend && npm ci && npm run build
 
     # ---- was: uvicorn api:app --host 0.0.0.0 --port $PORT ------------------
     # gunicorn is the WSGI server; "compass.wsgi:application" means "import
@@ -63,6 +64,10 @@ services:
       - key: GROQ_API_KEY
         sync: false
       - key: ADMIN_TOKEN
+        sync: false
+      # Internal Database URL of a Render Postgres instance. Without it the
+      # owner database is a SQLite file that every deploy wipes.
+      - key: DATABASE_URL
         sync: false
 
       # ---- required by Django ------------------------------------------

@@ -96,10 +96,17 @@ APPEND_SLASH = False
 WSGI_APPLICATION = "compass.wsgi.application"
 
 # ---- database --------------------------------------------------------------
-DATABASES = {"default": {
-    "ENGINE": "django.db.backends.sqlite3",
-    "NAME": os.environ.get("COMPASS_DB_PATH", BASE_DIR / "sites" / "owners.sqlite3"),
-}}
+# Production uses Postgres through DATABASE_URL (Render Postgres, Neon, Supabase).
+# Without it, a local SQLite file is used. On Render's filesystem that file is
+# wiped on every deploy, taking every account and widget ID with it.
+if os.environ.get("DATABASE_URL"):
+    import dj_database_url
+    DATABASES = {"default": dj_database_url.config(conn_max_age=600, conn_health_checks=True)}
+else:
+    DATABASES = {"default": {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": os.environ.get("COMPASS_DB_PATH", BASE_DIR / "sites" / "owners.sqlite3"),
+    }}
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
