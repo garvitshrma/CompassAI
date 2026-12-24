@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, ChevronRight, Copy, LogOut, MessageCircle, Plus, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronRight, Copy, LogOut, Plus, RefreshCw } from "lucide-react";
 import { Brand } from "./Brand";
-import Chat from "./Chat";
 import { queryWidget, request } from "./api";
 
 const tabs = [
@@ -13,7 +12,7 @@ const tabs = [
 ];
 const STYLE_DEFAULTS = {
   theme: "auto", launcher: "sonar", label: "Ask us", radius: "rounded", placeholder: "Ask a question",
-  suggestions: [], offset: 22, auto_open: 0, hide_mobile: false, link_label: "", link_url: "",
+  suggestions: [], offset: 22, auto_open: 0, hide_mobile: false, link_label: "", link_url: "", home_title: "How can we help?",
 };
 const editable = ["name", "greeting", "accent", "side", "website", "knowledge", "style"];
 const fields = (workspace) => ({
@@ -60,25 +59,6 @@ function Snippet({ label, value, id, copied, onCopy }) {
   </div>;
 }
 
-function Launcher({ style, name, onClick }) {
-  if (style.launcher === "label") {
-    return <button type="button" className={`launcher label radius-${style.radius}`} onClick={onClick} aria-label={`Open ${name}`}>
-      <MessageCircle size={17} />{style.label || "Ask us"}
-    </button>;
-  }
-  if (style.launcher === "chat") {
-    return <button type="button" className="launcher chat" onClick={onClick} aria-label={`Open ${name}`}><MessageCircle size={24} /></button>;
-  }
-  return <button type="button" className="launcher sonar" onClick={onClick} aria-label={`Open ${name}`}>
-    <svg viewBox="0 0 40 40" aria-hidden="true">
-      <circle cx="20" cy="20" r="15" fill="none" stroke="currentColor" strokeOpacity=".3" />
-      <circle cx="20" cy="20" r="10" fill="none" stroke="currentColor" strokeOpacity=".3" />
-      <circle cx="26" cy="15" r="2.8" fill="var(--chat-accent)" opacity=".7" />
-      <circle cx="20" cy="20" r="3.6" fill="var(--chat-accent)" />
-    </svg>
-  </button>;
-}
-
 export default function Dashboard() {
   const [workspace, setWorkspace] = useState(null);
   const [draft, setDraft] = useState(null);
@@ -88,7 +68,11 @@ export default function Dashboard() {
   const [notice, setNotice] = useState(null);
   const [copied, setCopied] = useState("");
   const [method, setMethod] = useState("meta");
-  const [previewOpen, setPreviewOpen] = useState(true);
+  const [widgetReady, setWidgetReady] = useState(() => Boolean(window.CompassWidget));
+  const [widgetFailed, setWidgetFailed] = useState(false);
+  const previewBox = useRef(null);
+  const widget = useRef(null);
+  const previewState = useRef({ open: true, view: "home" });
   const knowledgeField = useRef(null);
 
   const loadInsights = useCallback((signal) => request("/owner/insights", undefined, { signal })
@@ -158,6 +142,46 @@ export default function Dashboard() {
   const completed = steps.filter(({ done }) => done).length;
   const showPreview = active === "appearance" || active === "knowledge";
   const editing = active === "appearance" || active === "knowledge";
+
+  const previewConfig = useMemo(() => draft && ({
+    name: draft.name || "Compass", greeting: draft.greeting || "What can I help you find?",
+    accent: validAccent(draft.accent) ? draft.accent : "", side: draft.side,
+    ...style, suggestions, placeholder: style.placeholder || "Ask a question",
+  }), [draft, style, suggestions]);
+  const previewKey = previewConfig ? JSON.stringify(previewConfig) : "";
+
+  // Load the real widget script once. The preview mounts it into the stage
+  // below, so what you see here is exactly what visitors get.
+  useEffect(() => {
+    if (window.CompassWidget) return;
+    const tag = document.createElement("script");
+    tag.src = "/compass-widget.js";
+    tag.dataset.manual = "";
+    tag.onload = () => setWidgetReady(Boolean(window.CompassWidget));
+    tag.onerror = () => setWidgetFailed(true);
+    document.head.appendChild(tag);
+  }, []);
+
+  useEffect(() => {
+    if (!widgetReady || !showPreview || !workspace || !previewBox.current) return undefined;
+    let alive = true;
+    const timer = setTimeout(async () => {
+      const instance = await window.CompassWidget.mount(previewBox.current, {
+        id: workspace.id, api: location.origin, config: JSON.parse(previewKey), preview: true,
+        startOpen: previewState.current.open, startView: previewState.current.view,
+        onState: (state) => { previewState.current = state; },
+      });
+      if (!alive) { instance?.destroy(); return; }
+      widget.current?.destroy();
+      widget.current = instance;
+    }, 180);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [widgetReady, showPreview, workspace, previewKey]);
+
+  useEffect(() => {
+    if (!showPreview) { widget.current?.destroy(); widget.current = null; }
+  }, [showPreview]);
+  useEffect(() => () => widget.current?.destroy(), []);
 
   function open(id) {
     setActive(id);
@@ -355,7 +379,11 @@ export default function Dashboard() {
                 <Section title="Content">
                   <div className="grid-2">
                     <Field label="Name"><input name="name" value={draft.name} onChange={update} maxLength={60} required /></Field>
+                    <Field label="Home screen title"><input value={style.home_title} onChange={(e) => setStyle("home_title", e.target.value)} maxLength={60} placeholder="How can we help?" /></Field>
+                  </div>
+                  <div className="grid-2">
                     <Field label="Input placeholder"><input value={style.placeholder} onChange={(e) => setStyle("placeholder", e.target.value)} maxLength={60} /></Field>
+                    <span />
                   </div>
                   <Field label="Welcome message"><textarea name="greeting" value={draft.greeting} onChange={update} rows={2} maxLength={240} required /></Field>
                   <Field label="Button under the welcome message" hint="Optional. Opens in a new tab, e.g. your GitHub repo or a sign-up page.">
@@ -484,16 +512,8 @@ export default function Dashboard() {
 
         {showPreview && <aside className="preview" aria-label="Widget preview">
           <div className="preview-label"><span>Preview</span>{dirty && <small>Answers use saved knowledge</small>}</div>
-          <div className={`preview-stage ${draft.side}`} style={{ padding: `${Math.round(style.offset / 2) + 10}px` }}>
-            {previewOpen
-              ? <Chat name={draft.name || "Compass"} greeting={draft.greeting || "What can I help you find?"}
-                accent={validAccent(draft.accent) ? draft.accent : undefined} theme={style.theme} radius={style.radius}
-                placeholder={style.placeholder || "Ask a question"} suggestions={suggestions}
-                link={style.link_url ? { label: style.link_label, url: style.link_url } : null}
-                onClose={() => setPreviewOpen(false)} ask={(question, history) => queryWidget(workspace.id, question, history)} />
-              : <span className={`launcher-wrap theme-${style.theme}`} style={validAccent(draft.accent) ? { "--chat-accent": draft.accent } : undefined}>
-                <Launcher style={style} name={draft.name} onClick={() => setPreviewOpen(true)} />
-              </span>}
+          <div className="preview-stage" ref={previewBox}>
+            {widgetFailed && <p className="preview-error">Couldn’t load the widget preview. Check that the backend is running.</p>}
           </div>
         </aside>}
       </div>}

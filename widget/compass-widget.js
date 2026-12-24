@@ -1,733 +1,699 @@
 /* ===========================================================================
- *  compass-widget.js — the Compass widget. One file, no dependencies, no build.
+ *  compass-widget.js — the Compass messenger. One file, no dependencies.
  * ===========================================================================
  *
- *  THE IDEA: A DEPTH SOUNDER
- *  -------------------------
- *  Closed, it is a sounding disc: concentric depth rings with a live core.
- *  Asking drops a ping — one ripple leaves the core — and the answer surfaces
- *  from below. Question and answer, call and echo.
- *
- *  It is not decoration chosen at random. A sonar reading is the one everyday
- *  object whose whole purpose is "send a question into something you cannot
- *  see, and get back a location" — which is literally what this does: you ask,
- *  and it tells you WHERE on the site the answer lives. On openlake.in it also
- *  happens to rhyme with the name, which is a bonus rather than the reason.
- *
- *  Everything else is kept quiet so the ping is the only thing that moves.
- *
- *  IT WEARS THE HOST SITE'S COLOURS
- *  --------------------------------
- *  Every value below is `var(--token, fallback)`. CSS CUSTOM PROPERTIES
- *  INHERIT THROUGH A SHADOW BOUNDARY — unlike ordinary styles, which cannot
- *  reach in — so a site that defines --background, --surface, --brand-sky and
- *  the rest gets a widget in its own palette with no configuration, and one
- *  that FOLLOWS A LIGHT/DARK TOGGLE automatically, because the site redefines
- *  those variables and the widget simply inherits the new values.
- *
- *  The fallback after each comma is what a site WITHOUT those tokens gets: a
- *  deep slate panel with a cyan accent. Legible anywhere, and `data-accent`
- *  overrides the one colour that carries the brand.
- *
- *  WHY VANILLA JS AND A SHADOW ROOT
- *  --------------------------------
- *  It is a <script> on someone else's page. No bundle, no build step, no React
- *  version to clash with. A shadow root is a separate style scope, so the host
- *  page's resets cannot touch the widget and the widget cannot leak onto them.
- *
  *  USAGE
- *      <script src="compass-widget.js" data-api="https://your-api.example"></script>
+ *      <script src="https://<compass-host>/compass-widget.js" data-compass="<widget id>" defer></script>
  *
- *  ATTRIBUTES
- *      data-compass      dashboard embed ID
- *      data-api          API base URL
- *      data-site         site_id to query  (default location.hostname)
- *      data-name         title in the header
- *      data-accent       the one brand colour
- *      data-suggestions  pipe-separated starter questions
- *      data-side         "left" or "right"  (default "right")
+ *  A closed launcher sits in the corner. Opened, it becomes a messenger with
+ *  three views: Home (greeting, "Ask a question", popular questions, an
+ *  optional link), Chat (the conversation) and Messages (the conversation in
+ *  a list, so a visitor can get back to it).
  *
- *  A dashboard widget (data-compass) also reads these from /config, set in
- *  Compass Studio > Appearance: theme (auto | light | dark), launcher
- *  (sonar | chat | label), label, radius (sharp | rounded | round),
- *  placeholder, offset (px from the edge), auto_open (seconds, 0 = never)
- *  and hide_mobile.
+ *  Answers can carry a page and a CSS selector. "Take me there" scrolls to
+ *  and highlights the exact section, even on another page of the site.
  *
- *  The host element carries id="compass-bot" so the page can hide or move the
- *  whole widget with one CSS rule without reaching into the shadow root.
+ *  Settings come from /embed/<id>/config (Compass Studio > Appearance).
+ *  The page can also mount it by hand, which the dashboard preview does:
+ *      window.CompassWidget.mount(container, { api, id, config, startOpen })
+ *
+ *  LEGACY ATTRIBUTES (script tags without data-compass)
+ *      data-api, data-site, data-name, data-accent, data-suggestions, data-side
  * ======================================================================== */
 
-(async function () {
+(function () {
   "use strict";
 
-  // document.currentScript is the <script> executing right now — how we read
-  // our own data- attributes without needing an id. Valid ONLY during initial
-  // synchronous execution; read it in a callback and it is null.
-  const me = document.currentScript;
-  const d = (k, fb) => (me && me.dataset[k]) || fb;
+  const script = document.currentScript;
+  const REPO = "https://github.com/garvitshrma/compassai";
+  const RADII = { sharp: [6, 4, 3], rounded: [20, 14, 10], round: [28, 20, 18] };
 
-  const managedId = d("compass", "");
-  if (managedId && !/^[0-9a-f-]{36}$/i.test(managedId)) return;
-  const API = d("api", managedId ? new URL(me.src).origin : "https://compassai-fm0k.onrender.com");
-  const endpoint = managedId ? API + "/embed/" + managedId : API;
-  let config = {};
-  if (managedId) {
-    try {
-      const response = await fetch(endpoint + "/config", { credentials: "omit", signal: AbortSignal.timeout?.(6000) });
-      if (response.ok) config = await response.json();
-    } catch {
-      // The launcher can still open with defaults when configuration is unavailable.
-    }
-  }
-  if (!document.body || document.getElementById("compass-bot")) return;
-  if (config.hide_mobile && matchMedia("(max-width: 640px)").matches) return;
-  // location.hostname is what makes one script tag work on any site: the
-  // server normalises it (strips www, port, case) into a site_id.
-  const SITE = d("site", location.hostname);
-  const NAME = config.name || d("name", "Ask this site");
-  const GREETING = config.greeting || "Ask about this site and I'll point you to the right place.";
-  const ACCENT = d("accent", "var(--brand-sky, var(--accent-ink, #28a9e2))");
-  const LEFT = (config.side || d("side", "right")) === "left";
-  const siteStyle = getComputedStyle(document.body);
-  const rootStyle = getComputedStyle(document.documentElement);
-  const computedBackground = siteStyle.backgroundColor === "rgba(0, 0, 0, 0)"
-    ? rootStyle.backgroundColor : siteStyle.backgroundColor;
-  const defaultSuggestions = Array.isArray(config.suggestions)
-    ? config.suggestions.join("|")
-    : managedId ? "" : "How do I join?|What projects are there?|Who do I contact?";
-  const SUGGESTIONS = d("suggestions", defaultSuggestions)
-    .split("|").map(s => s.trim()).filter(Boolean).slice(0, 4);
-  const THEME = config.theme || "auto";
-  const LAUNCHER = config.launcher || "sonar";
-  const LABEL = config.label || "Ask us";
-  const PLACEHOLDER = config.placeholder || "Ask a question";
-  const OFFSET = Number.isInteger(config.offset) ? Math.min(64, Math.max(8, config.offset)) : 22;
-  const AUTO_OPEN = Number.isInteger(config.auto_open) ? config.auto_open : 0;
-  const LINK_URL = /^https?:\/\//i.test(config.link_url || "") ? config.link_url : "";
-  const LINK_LABEL = LINK_URL ? (config.link_label || "Learn more") : "";
-  // Outer radius for the panel and launcher, inner radius for bubbles,
-  // inputs and buttons.
-  const RADII = { sharp: [4, 3], rounded: [16, 9], round: [24, 18] };
-  const [RADIUS, INNER] = RADII[config.radius] || RADII.rounded;
-  // A fixed theme overrides both the host site's tokens and the colours read
-  // from the page. "auto" keeps the original behaviour.
-  const THEMES = {
-    light: "--w-bg:#ffffff;--w-deep:#f4f5f7;--w-page:#ffffff;--w-fg:#14171c;--w-muted:#5d6672;" +
-           "--w-line:#dde1e6;--w-grid:transparent;--w-accent-2:var(--w-accent);--w-shadow:0 10px 32px #10182833;",
-    dark:  "--w-bg:#15181d;--w-deep:#101317;--w-page:#0b0d10;--w-fg:#f2f4f7;--w-muted:#a1a9b4;" +
-           "--w-line:#2b3139;--w-grid:#ffffff0a;--w-accent-2:color-mix(in srgb, var(--w-accent) 70%, #fff);" +
-           "--w-shadow:0 10px 32px #0009;",
+  const ICON = {
+    glyph: '<svg viewBox="0 0 128 128" aria-hidden="true"><g transform="rotate(45 60 68)"><path d="M60 26 L77 68 L43 68 Z" fill="currentColor"/><path d="M43 68 L77 68 L60 110 Z" fill="currentColor" fill-opacity=".45"/></g><path d="M86 24 H104 V42" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-5.1A8 8 0 1 1 21 12z"/><path d="M8.5 12.5c1.9 1.8 5.1 1.8 7 0"/></svg>',
+    home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg>',
+    inbox: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12.5h5"/></svg>',
+    close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+    down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+    back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>',
+    more: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+    send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>',
+    go: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 4.5 20 12 5 19.5l2.3-7.5z"/></svg>',
+    chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>',
+    ext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+    pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg>',
+    sonar: '<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="15" fill="none" stroke="currentColor" stroke-opacity=".35"/><circle cx="20" cy="20" r="10" fill="none" stroke="currentColor" stroke-opacity=".35"/><circle class="ring" cx="20" cy="20" r="12" fill="none" stroke="var(--w-accent)" stroke-width="1.5"/><circle cx="26" cy="15" r="2.8" fill="var(--w-accent)" opacity=".7"/><circle cx="20" cy="20" r="3.6" fill="var(--w-accent)"/></svg>',
   };
 
-  // ---- mount -------------------------------------------------------------
-  const host = document.createElement("div");
-  host.id = "compass-bot";
-  // 2147483647 is the max 32-bit signed int — the conventional "above the host
-  // page's sticky headers and modals" value. Only the anchored side is set, so
-  // a page overriding the position in CSS has nothing to fight.
-  host.style.cssText =
-    "position:fixed;z-index:2147483647;bottom:" + OFFSET + "px;" +
-    (LEFT ? "left:" : "right:") + OFFSET + "px;";
-  if (managedId) {
-    host.style.setProperty("--compass-font", siteStyle.fontFamily);
-    if (computedBackground !== "rgba(0, 0, 0, 0)") {
-      host.style.setProperty("--compass-surface", computedBackground);
-      host.style.setProperty("--compass-text", siteStyle.color);
-    }
-    const link = document.querySelector("main a[href], a[href]");
-    const detectedAccent = link ? getComputedStyle(link).color : "#6348e5";
-    host.style.setProperty("--compass-accent", config.accent || detectedAccent);
-  }
-  document.body.appendChild(host);
-  const root = host.attachShadow({ mode: "open" });
-
-  const CHAT_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-5.1A8 8 0 1 1 21 12z"/></svg>`;
-
-  root.innerHTML = `
-    <style>
-      :host { all: initial; }
-      * { box-sizing: border-box; }
-
-      /* ---- tokens -----------------------------------------------------
-         Read once here, used everywhere below, so the mapping from the host
-         site's names to this widget's roles is in ONE place. Re-point these
-         and the whole widget re-skins. */
-      :host {
-        --w-bg:      var(--surface, var(--compass-surface, #0d141a));
-        --w-deep:    var(--deep-950, var(--compass-surface, #0c1c2b));
-        --w-page:    var(--background, var(--compass-surface, #05080b));
-        --w-fg:      var(--foreground, var(--compass-text, #ffffff));
-        --w-muted:   var(--muted, var(--compass-text, #ffffffb8));
-        --w-line:    var(--border, color-mix(in srgb, var(--w-fg) 25%, transparent));
-        --w-grid:    var(--grid-line, #ffffff1a);
-        --w-accent:  ${managedId ? "var(--compass-accent)" : ACCENT};
-        --w-accent-2: var(--sky-300, var(--compass-accent, #7cc9ee));
-        --w-ui:      var(--font-phantom, var(--compass-font, ui-sans-serif, system-ui, sans-serif));
-        --w-display: var(--font-zarathustra, var(--font-phantom, Georgia, serif));
-        --w-shadow:  var(--shadow-dd, 0 8px 32px #0009);
-        --w-r: ${RADIUS}px;
-        --w-r2: ${INNER}px;
-      }
-      ${THEMES[THEME] ? `:host { ${THEMES[THEME]} }` : ""}
-
-      /* ================= CLOSED: the sounding disc ===================== */
-      .fab {
-        position: relative; display: grid; place-items: center;
-        width: 60px; height: 60px; padding: 0;
-        border: 1px solid var(--w-line);
-        border-radius: 999px;
-        background:
-          radial-gradient(circle at 50% 50%,
-            color-mix(in srgb, var(--w-accent) 18%, transparent) 0%,
-            transparent 62%),
-          var(--w-deep);
-        box-shadow: var(--w-shadow);
-        cursor: pointer;
-        transition: transform .18s cubic-bezier(.2,.8,.3,1), border-color .18s;
-      }
-      .fab:hover { transform: translateY(-3px); border-color: var(--w-accent); }
-      .fab:focus-visible { outline: 2px solid var(--w-accent); outline-offset: 4px; }
-      .fab svg { display: block; width: 34px; height: 34px; }
-      .fab.chat { background: var(--w-accent); border-color: transparent; color: var(--w-page); }
-      .fab.chat svg { width: 26px; height: 26px; }
-      .fab.chat:hover { border-color: transparent; }
-      .fab.label {
-        display: inline-flex; gap: 9px; width: auto; height: 48px; padding: 0 18px 0 15px;
-        border-radius: max(var(--w-r), 14px); background: var(--w-accent); border-color: transparent;
-        color: var(--w-page); font: 600 14.5px/1 var(--w-ui); letter-spacing: -.005em;
-      }
-      .fab.label svg { width: 19px; height: 19px; }
-      .fab.label:hover { border-color: transparent; }
-
-      /* The ping. ONE ripple, on hover and while thinking — never idle. A
-         widget that pulses forever on someone else's page is a distraction
-         they did not ask for. */
-      .ring { transform-origin: 50% 50%; opacity: 0; }
-      @media (prefers-reduced-motion: no-preference) {
-        .fab:hover .ring { animation: ping 1.6s ease-out infinite; }
-        .fab:hover .ring:nth-child(2) { animation-delay: .5s; }
-      }
-      @keyframes ping {
-        0%   { transform: scale(.35); opacity: .9; }
-        100% { transform: scale(1.25); opacity: 0; }
-      }
-
-      /* ================= OPEN: the panel =============================== */
-      .panel {
-        display: none; width: 352px; max-width: calc(100vw - 32px);
-        border: 1px solid var(--w-line);
-        border-radius: var(--w-r);
-        background: var(--w-bg);
-        box-shadow: var(--w-shadow);
-        overflow: hidden;
-        font-family: var(--w-ui);
-        color: var(--w-fg);
-      }
-      .panel.open { display: block; }
-      .managed .body { height: min(290px, 43dvh); overflow-y: auto; overscroll-behavior: contain; }
-      .managed .message { display: grid; margin-bottom: 10px; }
-      .managed .bubble { padding: 9px 12px; border-radius: var(--w-r2); margin: 0; white-space: pre-wrap;
-        overflow-wrap: anywhere; background: color-mix(in srgb, var(--w-fg) 8%, var(--w-bg)); }
-      .managed .visitor .bubble { justify-self: end; max-width: 90%;
-        background: color-mix(in srgb, var(--w-accent) 16%, var(--w-bg)); }
-      .managed .go { justify-self: start; margin-top: 5px; max-width: 100%; overflow-wrap: anywhere; }
-      .managed .reset { margin-left: auto; border: 0; background: transparent; color: var(--w-fg);
-        font: inherit; font-size: 12px; cursor: pointer; }
-      .managed .reset:disabled { opacity: .5; cursor: default; }
-      @media (prefers-reduced-motion: no-preference) {
-        .panel.open { animation: surface .22s cubic-bezier(.2,.8,.3,1) both; }
-      }
-      /* It rises, because the answer comes from below. */
-      @keyframes surface {
-        from { transform: translateY(10px); opacity: 0; }
-        to   { transform: translateY(0);    opacity: 1; }
-      }
-
-      header {
-        display: flex; align-items: center; gap: 10px;
-        padding: 13px 14px 12px;
-        background: linear-gradient(to bottom,
-          color-mix(in srgb, var(--w-accent) 9%, var(--w-deep)), var(--w-deep));
-      }
-      .core {
-        position: relative; width: 9px; height: 9px; border-radius: 999px;
-        background: var(--w-accent); flex: none;
-        box-shadow: 0 0 10px color-mix(in srgb, var(--w-accent) 70%, transparent);
-      }
-      /* The core pings while a question is in flight — motion that reports
-         state, which is the only kind worth having here. */
-      .core::after {
-        content: ""; position: absolute; inset: -4px;
-        border: 1px solid var(--w-accent); border-radius: 999px; opacity: 0;
-      }
-      .thinking .core::after { animation: ping 1.1s ease-out infinite; }
-
-      /* The site's own face. An earlier draft set this in --font-zarathustra,
-         the serif openlake.in loads — but a look at the live page showed
-         phantomSans on every one of its 34 visible text elements and the serif
-         on none. A second family the site never shows is not "matching the
-         site", it is a guest rearranging the furniture. */
-      .title {
-        font-family: var(--w-ui); font-size: 15.5px; font-weight: 600;
-        letter-spacing: -.01em; flex: 1;
-      }
-      .shut {
-        background: none; border: 0; cursor: pointer; padding: 2px 4px;
-        color: var(--w-muted); font-size: 18px; line-height: 1;
-        border-radius: 6px;
-      }
-      .shut:hover { color: var(--w-fg); background: var(--w-line); }
-      .shut:focus-visible { outline: 2px solid var(--w-accent); outline-offset: 1px; }
-
-      /* The waterline: the surface you are asking through. */
-      .line {
-        height: 1px;
-        background: linear-gradient(to right,
-          transparent, var(--w-accent), var(--w-accent-2), transparent);
-        opacity: .65;
-      }
-
-      /* ---- the body ---------------------------------------------------
-         A faint grid, the way a depth chart is ruled. Low enough that it
-         reads as texture and never competes with the text on top of it. */
-      .body {
-        position: relative;
-        padding: 15px 15px 6px;
-        min-height: 92px;
-        font-size: 14.5px; line-height: 1.6;
-        background-image:
-          linear-gradient(var(--w-grid) 1px, transparent 1px),
-          linear-gradient(90deg, var(--w-grid) 1px, transparent 1px);
-        background-size: 26px 26px;
-        background-position: -1px -1px;
-      }
-      .body > * { position: relative; }
-      @media (prefers-reduced-motion: no-preference) {
-        .answer { animation: surface .26s cubic-bezier(.2,.8,.3,1) both; }
-      }
-
-      .muted { color: var(--w-muted); }
-      /* WHICH TOPIC MATCHED. It was a tracked-out uppercase label above the
-         answer, which is the single most generic treatment available and also
-         shouts louder than the answer it introduces. It is now a contact
-         marker: a lit dot and the heading as written. Same information, and it
-         belongs to the sounding idea rather than to every landing page ever. */
-      .heading {
-        display: flex; align-items: center; gap: 8px;
-        font-size: 13px; color: var(--w-accent-2);
-        margin-bottom: 7px;
-      }
-      .heading::before {
-        content: ""; flex: none;
-        width: 5px; height: 5px; border-radius: 999px;
-        background: var(--w-accent);
-        box-shadow: 0 0 0 3px color-mix(in srgb, var(--w-accent) 20%, transparent);
-      }
-      .text a {
-        color: var(--w-accent-2); font-weight: 600;
-        text-underline-offset: 3px;
-      }
-      .go {
-        display: inline-block; margin-top: 10px;
-        padding: 7px 12px; border-radius: var(--w-r2);
-        border: 1px solid color-mix(in srgb, var(--w-accent) 55%, transparent);
-        color: var(--w-accent-2); font-size: 13.5px; font-weight: 600;
-        text-decoration: none;
-      }
-      .go:hover { background: color-mix(in srgb, var(--w-accent) 14%, transparent); }
-      .greet-link { margin-bottom: 4px; }
-
-      /* ---- starter questions -----------------------------------------
-         An empty chat box asks the visitor to guess what it knows. Three real
-         questions answer that, and they are the ones most people want anyway —
-         so this is navigation, not decoration. They vanish once used. */
-      .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 15px 12px; }
-      .chip {
-        font-family: var(--w-ui); font-size: 12.5px;
-        padding: 6px 11px; border-radius: 999px; cursor: pointer;
-        color: var(--w-muted); background: transparent;
-        border: 1px solid var(--w-line);
-        transition: color .15s, border-color .15s;
-      }
-      .chip:hover { color: var(--w-fg); border-color: var(--w-accent); }
-      .chip:focus-visible { outline: 2px solid var(--w-accent); outline-offset: 1px; }
-
-      /* ---- the ask row ------------------------------------------------ */
-      form {
-        display: flex; gap: 8px; align-items: center;
-        padding: 11px 12px 12px;
-        border-top: 1px solid var(--w-line);
-        background: var(--w-deep);
-      }
-      input {
-        flex: 1; min-width: 0;
-        font-family: var(--w-ui); font-size: 14px;
-        padding: 9px 12px; border-radius: var(--w-r2);
-        color: var(--w-fg);
-        background: var(--w-page);
-        border: 1px solid var(--w-line);
-      }
-      input::placeholder { color: var(--w-muted); opacity: .75; }
-      input:focus { outline: none; border-color: var(--w-accent); }
-
-      .send {
-        display: grid; place-items: center; flex: none;
-        width: 38px; height: 38px; padding: 0;
-        border: 0; border-radius: var(--w-r2); cursor: pointer;
-        background: var(--w-accent);
-        color: var(--w-page);
-        transition: transform .14s, opacity .14s;
-      }
-      .send:hover { transform: translateY(-1px); }
-      .send:disabled { opacity: .45; cursor: default; transform: none; }
-      .send:focus-visible { outline: 2px solid var(--w-accent-2); outline-offset: 2px; }
-      .send svg { width: 17px; height: 17px; }
-
-      ::selection { background: var(--w-accent); color: var(--w-page); }
-
-      @media (prefers-reduced-motion: reduce) {
-        .fab, .send, .chip { transition: none; }
-      }
-    </style>
-
-    <div class="panel ${managedId ? "managed" : ""}" part="panel">
-      <header>
-        <span class="core" aria-hidden="true"></span>
-        <span class="title">${escapeHtml(NAME)}</span>
-        ${managedId ? '<button type="button" class="reset">New chat</button>' : ""}
-        <button class="shut" type="button" aria-label="Close">&times;</button>
-      </header>
-      <div class="line" aria-hidden="true"></div>
-      <div class="body" ${managedId ? 'role="log" aria-live="polite" aria-label="Conversation"' : ""}>
-        <div class="answer muted">${escapeHtml(GREETING)}${LINK_URL
-          ? `<br><a class="go greet-link" href="${escapeHtml(LINK_URL)}" target="_blank" rel="noopener noreferrer">${escapeHtml(LINK_LABEL)}&nbsp;&#8599;</a>`
-          : ""}</div>
-      </div>
-      <div class="chips" ${SUGGESTIONS.length ? "" : 'style="display:none"'}>
-        ${SUGGESTIONS.map(s => `<button class="chip" type="button">${escapeHtml(s)}</button>`).join("")}
-      </div>
-      <form>
-        <input type="text" placeholder="${escapeHtml(PLACEHOLDER)}" autocomplete="off" maxlength="500" aria-label="Your question" />
-        <button class="send" type="submit" aria-label="Send">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M5 12h13M12 5l7 7-7 7"/>
-          </svg>
-        </button>
-      </form>
-    </div>
-
-    ${LAUNCHER === "chat" ? `
-    <button class="fab chat" type="button" aria-label="${escapeHtml(NAME)}">${CHAT_ICON}</button>`
-    : LAUNCHER === "label" ? `
-    <button class="fab label" type="button" aria-label="${escapeHtml(NAME)}">${CHAT_ICON}<span>${escapeHtml(LABEL)}</span></button>`
-    : `
-    <button class="fab" type="button" aria-label="${escapeHtml(NAME)}">
-      <svg viewBox="0 0 40 40" aria-hidden="true">
-        <!-- depth rings: the chart you read a sounding off -->
-        <circle cx="20" cy="20" r="15" fill="none" stroke="var(--w-line)" stroke-width="1"/>
-        <circle cx="20" cy="20" r="10" fill="none" stroke="var(--w-line)" stroke-width="1"/>
-        <!-- the ping, on hover only -->
-        <circle class="ring" cx="20" cy="20" r="12" fill="none"
-                stroke="var(--w-accent)" stroke-width="1.5"/>
-        <circle class="ring" cx="20" cy="20" r="12" fill="none"
-                stroke="var(--w-accent)" stroke-width="1.5"/>
-        <!-- the return: one contact, off-centre, the way a real reading sits -->
-        <circle cx="26" cy="15" r="2.8" fill="var(--w-accent-2)"/>
-        <circle cx="20" cy="20" r="3.6" fill="var(--w-accent)"/>
-      </svg>
-    </button>`}
-  `;
-
-  const fab = root.querySelector(".fab");
-  const panel = root.querySelector(".panel");
-  const body = root.querySelector(".body");
-  const answer = root.querySelector(".answer");
-  const chips = root.querySelector(".chips");
-  const form = root.querySelector("form");
-  const input = root.querySelector("input");
-  const sendBtn = root.querySelector(".send");
-
-  const openedKey = "compass_opened:" + endpoint;
-  function open(on, focus = true) {
-    panel.classList.toggle("open", on);
-    fab.style.display = on ? "none" : "";
-    if (on) {
-      if (focus) input.focus();
-      if (managedId) scrollConversation();
-      try { sessionStorage.setItem(openedKey, "1"); } catch { /* Optional state. */ }
-    }
-  }
-  // Auto-open once per visit, and never steal keyboard focus from the page.
-  let openedBefore = false;
-  try { openedBefore = Boolean(sessionStorage.getItem(openedKey)); } catch { /* Optional state. */ }
-  if (AUTO_OPEN > 0 && !openedBefore) {
-    setTimeout(() => { if (!panel.classList.contains("open")) open(true, false); }, AUTO_OPEN * 1000);
-  }
-  fab.addEventListener("click", () => open(true));
-  root.querySelector(".shut").addEventListener("click", () => { open(false); fab.focus(); });
-  root.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && panel.classList.contains("open")) { open(false); fab.focus(); }
-  });
-
-  chips.addEventListener("click", (e) => {
-    const b = e.target.closest(".chip");
-    if (!b) return;
-    input.value = b.textContent;
-    ask(b.textContent);
-  });
-
-  // escapeHtml IS NOT OPTIONAL. The explanation comes from an LLM reading text
-  // from a web page, and it goes into innerHTML. Without escaping, a stray
-  // "<img onerror=...>" in the indexed content would execute as script on the
-  // host's page. Always escape anything you did not author into innerHTML.
-  function escapeHtml(s) {
-    return String(s == null ? "" : s)
+  function escapeHtml(value) {
+    return String(value == null ? "" : value)
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
-  function say(html, muted) {
-    answer.className = "answer" + (muted ? " muted" : "");
-    answer.innerHTML = html;
+  /* Resolve any CSS colour to [r, g, b]. */
+  function rgb(color) {
+    const probe = document.createElement("span");
+    probe.style.color = color;
+    probe.style.display = "none";
+    document.body.appendChild(probe);
+    const match = getComputedStyle(probe).color.match(/[\d.]+/g) || [0, 0, 0];
+    probe.remove();
+    return match.slice(0, 3).map(Number);
+  }
+  function luminance([r, g, b]) {
+    const channel = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
   }
 
-  // ======================================================================
-  //  highlight() — THE PAYOFF FUNCTION. Unchanged in behaviour; only the
-  //  outline colour now follows the accent instead of being hardcoded.
-  // ======================================================================
-  function highlight(selector) {
+  function ago(time) {
+    if (!time) return "Just now";
+    const seconds = Math.max(0, (Date.now() - time) / 1000);
+    if (seconds < 60) return "Just now";
+    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+    if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+    return `${Math.floor(seconds / 86400)}d ago`;
+  }
+
+  // ==========================================================================
+  //  highlight() — scroll to a section of the host page and flash an outline,
+  //  leaving every style exactly as it was.
+  // ==========================================================================
+  function highlight(selector, color) {
     let el;
-    try {
-      el = document.querySelector(selector);
-    } catch (e) {
-      // querySelector THROWS a SyntaxError on a malformed selector — it does
-      // not return null. An empty string, or an id starting with a digit, will
-      // throw. Without this catch one odd chunk takes down the whole widget.
-      return false;
-    }
-    // A valid selector matching nothing is the EXPECTED outcome when the site
-    // was redesigned after indexing, which is why the caller checks the return
-    // value and shows a softer message instead of pretending it scrolled.
+    try { el = document.querySelector(selector); } catch { return false; }
     if (!el) return false;
-
-    // block:"center" rather than the default "start", which would tuck the
-    // target under a sticky header where nobody would notice it.
     el.scrollIntoView({ behavior: "smooth", block: "center" });
-
-    // LEAVE NO TRACE: save every property before touching it and put it all
-    // back, or we permanently strip an outline the site's own design needed.
-    const prevOutline = el.style.outline;
-    const prevOffset = el.style.outlineOffset;
-    const prevTransition = el.style.transition;
-
-    // Transition set FIRST so the colour change animates rather than snapping.
+    const previous = [el.style.outline, el.style.outlineOffset, el.style.transition];
     el.style.transition = "outline-color .3s";
-    // outline, not border: a border occupies space in the box model and would
-    // shift the page as it appears.
-    el.style.outline = "3px solid " + getComputedStyle(host).getPropertyValue("--w-accent").trim();
+    el.style.outline = `3px solid ${color}`;
     el.style.outlineOffset = "4px";
     setTimeout(() => { el.style.outline = "3px solid transparent"; }, 1800);
-    setTimeout(() => {
-      el.style.outline = prevOutline;
-      el.style.outlineOffset = prevOffset;
-      el.style.transition = prevTransition;
-    }, 2200);
+    setTimeout(() => { [el.style.outline, el.style.outlineOffset, el.style.transition] = previous; }, 2200);
     return true;
   }
 
-  const storageKey = "compass_chat:" + endpoint;
-  const targetKey = managedId ? storageKey + ":target" : "compass_target";
-  let turns = [];
-  if (managedId) {
+  function styles({ RADIUS, palette, contained }) {
+    const [R, R2, R3] = RADIUS;
+    return `
+    :host { all: initial; }
+    * { box-sizing: border-box; }
+    button { font: inherit; color: inherit; }
+    .root {
+      ${palette}
+      --w-r: ${R}px; --w-r2: ${R2}px; --w-r3: ${R3}px;
+      position: relative; font-family: var(--w-font); color: var(--w-fg);
+      font-size: 14.5px; line-height: 1.5; -webkit-font-smoothing: antialiased;
+    }
+
+    /* ---- launcher ------------------------------------------------------ */
+    .launcher {
+      position: relative; display: grid; place-items: center; height: 58px; min-width: 58px; padding: 0;
+      border: 0; border-radius: 999px; cursor: pointer; color: var(--w-on-accent); background: var(--w-accent);
+      box-shadow: 0 10px 28px -6px rgb(0 0 0 / .35), 0 2px 6px rgb(0 0 0 / .12);
+      transition: transform .25s cubic-bezier(.3,1.5,.5,1), min-width .3s ease, padding .3s ease;
+      margin-left: auto;
+    }
+    .side-left .launcher { margin-left: 0; margin-right: auto; }
+    .launcher:hover { transform: scale(1.06); }
+    .launcher:active { transform: scale(.95); }
+    .launcher:focus-visible { outline: 3px solid var(--w-accent); outline-offset: 3px; }
+    .launcher > span { grid-area: 1 / 1; display: inline-flex; align-items: center; gap: 9px; transition: opacity .2s ease, transform .3s cubic-bezier(.3,1.4,.5,1); }
+    .launcher svg { width: 28px; height: 28px; }
+    .launcher .l-open { opacity: 0; transform: rotate(-90deg) scale(.6); }
+    .launcher .l-open svg { width: 26px; height: 26px; }
+    .launcher.sonar { background: var(--w-launcher-dark); color: #e9edf2; }
+    .launcher.sonar svg { width: 36px; height: 36px; }
+    .launcher.label { padding: 0 22px 0 18px; border-radius: max(var(--w-r2), 16px); font-weight: 650; font-size: 15px; }
+    .launcher.label svg { width: 21px; height: 21px; }
+    .open .launcher { min-width: 58px; padding: 0; border-radius: 999px; }
+    .open .launcher.sonar { background: var(--w-accent); color: var(--w-on-accent); }
+    .open .launcher .l-closed { opacity: 0; transform: rotate(90deg) scale(.6); }
+    .open .launcher .l-open { opacity: 1; transform: none; }
+    .open .launcher .l-closed span { display: none; }
+    .ring { transform-origin: 50% 50%; opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .launcher.sonar:hover .ring { animation: ping 1.6s ease-out infinite; }
+    }
+    @keyframes ping { 0% { transform: scale(.35); opacity: .9; } 100% { transform: scale(1.25); opacity: 0; } }
+    .badge-dot { position: absolute; top: 2px; right: 2px; width: 13px; height: 13px; border-radius: 50%; background: #f0483e; border: 2px solid var(--w-bg); display: none; }
+    .unread .badge-dot { display: block; }
+    .open .badge-dot { display: none; }
+
+    /* ---- panel --------------------------------------------------------- */
+    .panel {
+      position: absolute; bottom: calc(100% + 16px); right: 0; width: 392px; max-width: var(--w-max-w, calc(100vw - 28px));
+      height: min(680px, var(--w-max-h, calc(100vh - 120px))); display: flex; flex-direction: column;
+      background: var(--w-bg); border-radius: var(--w-r); overflow: hidden;
+      box-shadow: 0 24px 64px -12px rgb(0 0 0 / .32), 0 0 0 1px var(--w-edge);
+      transform-origin: bottom right; opacity: 0; transform: translateY(14px) scale(.96); pointer-events: none; visibility: hidden;
+      transition: opacity .2s ease, transform .3s cubic-bezier(.2,.9,.3,1.1), visibility 0s linear .3s;
+    }
+    .side-left .panel { right: auto; left: 0; transform-origin: bottom left; }
+    .open .panel { opacity: 1; transform: none; pointer-events: auto; visibility: visible; transition-delay: 0s; }
+    .views { position: relative; flex: 1; min-height: 0; }
+    .view { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--w-bg);
+      transition: transform .32s cubic-bezier(.2,.8,.2,1), opacity .25s ease; }
+    .view[aria-hidden="true"] { pointer-events: none; opacity: 0; }
+    .view.home[aria-hidden="true"], .view.inbox[aria-hidden="true"] { transform: translateX(-8%); }
+    .view.chat[aria-hidden="true"] { transform: translateX(14%); }
+
+    .icon-btn { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border: 0; border-radius: 10px; background: transparent; color: var(--w-fg); cursor: pointer; }
+    .icon-btn:hover { background: var(--w-hover); }
+    .icon-btn svg { width: 22px; height: 22px; }
+    .icon-btn:focus-visible, .card:focus-visible, .row:focus-visible, .tab:focus-visible { outline: 2px solid var(--w-accent); outline-offset: 2px; }
+
+    /* home */
+    .home { overflow-y: auto; overscroll-behavior: contain; background: var(--w-bg); }
+    .hero { position: relative; padding: 26px 26px 76px; background: var(--w-hero); }
+    .hero::after { content: ""; position: absolute; inset: auto 0 0; height: 70px; background: linear-gradient(transparent, var(--w-bg)); }
+    .brandrow { display: flex; align-items: center; gap: 11px; margin-bottom: 44px; }
+    .avatar { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: var(--w-r3); background: var(--w-accent); color: var(--w-on-accent); }
+    .avatar svg { width: 23px; height: 23px; }
+    .avatar.sm { width: 34px; height: 34px; }
+    .avatar.sm svg { width: 20px; height: 20px; }
+    .brandname { flex: 1; font-weight: 700; font-size: 17px; letter-spacing: -.01em; }
+    .greet { position: relative; z-index: 1; font-size: 30px; line-height: 1.15; font-weight: 750; letter-spacing: -.025em; margin: 0; }
+    .greet span { display: block; color: var(--w-muted-strong); }
+    .wave { display: inline-block; transform-origin: 70% 80%; }
+    @media (prefers-reduced-motion: no-preference) {
+      .open .wave { animation: wave 1.6s ease-in-out .4s 2; }
+    }
+    @keyframes wave { 0%, 60%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(16deg); } 20%, 40% { transform: rotate(-8deg); } }
+    .cards { position: relative; z-index: 1; display: grid; gap: 12px; padding: 0 16px 18px; margin-top: -48px; }
+    .card { display: flex; align-items: center; gap: 12px; width: 100%; padding: 16px 18px; text-align: left; border: 0;
+      border-radius: var(--w-r2); background: var(--w-card); box-shadow: 0 1px 2px rgb(0 0 0 / .06), 0 6px 22px -8px rgb(0 0 0 / .16), 0 0 0 1px var(--w-edge);
+      cursor: pointer; color: var(--w-fg); text-decoration: none; transition: transform .2s ease, box-shadow .2s ease; }
+    .card:hover { transform: translateY(-2px); box-shadow: 0 2px 4px rgb(0 0 0 / .06), 0 14px 30px -10px rgb(0 0 0 / .22), 0 0 0 1px var(--w-edge); }
+    .card .grow { flex: 1; min-width: 0; }
+    .card strong { display: block; font-weight: 650; font-size: 15px; }
+    .card small { display: block; color: var(--w-muted); font-size: 13.5px; margin-top: 1px; }
+    .card > svg { width: 20px; height: 20px; flex: none; color: var(--w-fg); }
+    .card .go { width: 22px; height: 22px; color: var(--w-accent-ink); transition: transform .2s ease; }
+    .card:hover .go { transform: translateX(3px); }
+    .list { padding: 6px 0; display: block; cursor: default; }
+    .list:hover { transform: none; }
+    .list-title { display: block; padding: 10px 18px 4px; font-weight: 650; font-size: 15px; }
+    .row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 18px; border: 0; background: none; text-align: left; cursor: pointer; color: var(--w-fg); font-size: 14px; }
+    .row:hover { background: var(--w-hover); }
+    .row .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .row svg { width: 18px; height: 18px; flex: none; color: var(--w-muted); }
+    .powered { display: flex; justify-content: center; align-items: center; gap: 6px; margin: auto 0 0; padding: 14px 0 18px; font-size: 12px; color: var(--w-muted); text-decoration: none; }
+    .powered svg { width: 13px; height: 13px; }
+    .powered:hover { color: var(--w-fg); }
+
+    /* chat */
+    .bar { display: flex; align-items: center; gap: 6px; padding: 12px 10px 12px 8px; border-bottom: 1px solid var(--w-line); }
+    .bar .who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; }
+    .bar .who b { display: block; font-size: 15.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bar .who small { display: block; font-size: 13px; color: var(--w-muted); }
+    .bar.center { justify-content: center; position: relative; padding: 16px 10px; }
+    .bar.center b { font-size: 16.5px; font-weight: 700; }
+    .bar.center .icon-btn { position: absolute; right: 10px; }
+    .menu { position: absolute; top: 58px; right: 52px; z-index: 5; min-width: 180px; padding: 6px; border-radius: 12px; background: var(--w-card);
+      box-shadow: 0 14px 40px -10px rgb(0 0 0 / .3), 0 0 0 1px var(--w-edge); display: none; }
+    .menu.show { display: block; animation: rise .18s ease; }
+    .menu button { display: block; width: 100%; padding: 9px 12px; border: 0; border-radius: 8px; background: none; text-align: left; cursor: pointer; font-size: 14px; }
+    .menu button:hover { background: var(--w-hover); }
+    .log { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 18px 16px 8px; display: flex; flex-direction: column; gap: 4px; scroll-behavior: smooth; }
+    .msg { display: flex; flex-direction: column; align-items: flex-start; max-width: 86%; }
+    .msg.me { align-self: flex-end; align-items: flex-end; }
+    .msg + .msg.me, .msg.me + .msg:not(.me) { margin-top: 10px; }
+    .bubble { padding: 11px 15px; border-radius: var(--w-r2); background: var(--w-soft); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14.5px; line-height: 1.5; }
+    .me .bubble { background: var(--w-accent); color: var(--w-on-accent); }
+    .msg.fresh { animation: rise .32s cubic-bezier(.2,.8,.2,1); }
+    @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+    .meta { margin: 6px 4px 10px; font-size: 12.5px; color: var(--w-muted); }
+    .take { display: inline-flex; align-items: center; gap: 8px; margin-top: 6px; max-width: 100%; padding: 10px 14px; border-radius: var(--w-r2);
+      background: var(--w-card); color: var(--w-fg); text-decoration: none; font-weight: 600; font-size: 13.5px;
+      box-shadow: 0 0 0 1px var(--w-line-strong); transition: box-shadow .15s ease, transform .15s ease; }
+    .take:hover { box-shadow: 0 0 0 1.5px var(--w-accent); transform: translateY(-1px); }
+    .take svg { width: 16px; height: 16px; flex: none; color: var(--w-accent-ink); }
+    .take span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .typing { display: inline-flex; gap: 4px; padding: 14px 16px; }
+    .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--w-muted); animation: dots 1.2s infinite ease-in-out; }
+    .typing i:nth-child(2) { animation-delay: .15s; }
+    .typing i:nth-child(3) { animation-delay: .3s; }
+    @keyframes dots { 0%, 60%, 100% { transform: translateY(0); opacity: .45; } 30% { transform: translateY(-5px); opacity: 1; } }
+    .chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; padding: 4px 16px 10px; }
+    .chip { padding: 8px 13px; border-radius: 999px; border: 1px solid var(--w-accent-line); background: var(--w-bg); color: var(--w-accent-ink); font-size: 13.5px; font-weight: 550; cursor: pointer; transition: background .15s ease; }
+    .chip:hover { background: var(--w-accent-soft); }
+    .composer { margin: 4px 14px 14px; padding: 12px 12px 10px 16px; border-radius: var(--w-r2); border: 1.5px solid var(--w-line-strong); background: var(--w-bg); display: flex; align-items: flex-end; gap: 10px; transition: border-color .15s ease, box-shadow .15s ease; }
+    .composer:focus-within { border-color: var(--w-fg); box-shadow: 0 0 0 4px var(--w-hover); }
+    textarea { flex: 1; min-width: 0; max-height: 120px; resize: none; border: 0; outline: 0; background: transparent; color: var(--w-fg); font: inherit; font-size: 15px; line-height: 1.45; padding: 6px 0; }
+    textarea::placeholder { color: var(--w-muted); }
+    .send { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border: 0; border-radius: 50%; cursor: pointer; background: var(--w-accent); color: var(--w-on-accent); transition: transform .15s ease, opacity .15s ease, background .2s ease; }
+    .send:disabled { background: var(--w-soft); color: var(--w-muted); cursor: default; }
+    .send:not(:disabled):hover { transform: scale(1.06); }
+    .send svg { width: 19px; height: 19px; }
+
+    /* inbox */
+    .inbox-body { flex: 1; overflow-y: auto; display: flex; flex-direction: column; }
+    .thread { display: flex; align-items: center; gap: 12px; padding: 16px 18px; border: 0; border-bottom: 1px solid var(--w-line); background: none; width: 100%; text-align: left; cursor: pointer; color: var(--w-fg); }
+    .thread:hover { background: var(--w-hover); }
+    .thread .grow { flex: 1; min-width: 0; }
+    .thread > svg { width: 18px; height: 18px; flex: none; color: var(--w-muted); }
+    .thread b { display: flex; justify-content: space-between; gap: 8px; font-size: 14.5px; }
+    .thread b small { font-weight: 400; color: var(--w-muted); font-size: 12.5px; }
+    .thread p { margin: 2px 0 0; color: var(--w-muted); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 30px; gap: 8px; }
+    .empty .big { width: 46px; height: 46px; color: var(--w-fg); }
+    .empty b { font-size: 18px; font-weight: 700; }
+    .empty p { margin: 0 0 18px; color: var(--w-muted); font-size: 14px; }
+    .pill { display: inline-flex; align-items: center; gap: 10px; padding: 12px 20px; border: 0; border-radius: 12px; background: var(--w-fg); color: var(--w-bg); font-weight: 650; cursor: pointer; transition: transform .15s ease; }
+    .pill:hover { transform: translateY(-2px); }
+    .pill svg { width: 18px; height: 18px; }
+
+    /* tabs */
+    .tabs { display: flex; border-top: 1px solid var(--w-line); background: var(--w-bg); }
+    .tabs.hidden { display: none; }
+    .tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 12px 0 14px; border: 0; background: none; cursor: pointer; color: var(--w-muted); font-size: 13.5px; font-weight: 550; }
+    .tab svg { width: 25px; height: 25px; transition: transform .2s cubic-bezier(.3,1.6,.5,1); }
+    .tab[aria-selected="true"] { color: var(--w-fg); font-weight: 700; }
+    .tab[aria-selected="true"] svg { transform: scale(1.08); }
+    .tab:hover { color: var(--w-fg); }
+
+    ${contained ? "" : `
+    @media (max-width: 520px) {
+      .panel { position: fixed; inset: 0; width: 100vw; max-width: none; height: 100dvh; border-radius: 0; }
+      .open .launcher { display: none; }
+    }`}
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }`;
+  }
+
+  // ==========================================================================
+  //  boot() — build one widget. Returns { destroy }.
+  // ==========================================================================
+  async function boot(options) {
+    const { api, id, container, preview = false, startOpen = false, startView = "", onState } = options;
+    const managed = Boolean(id);
+    const endpoint = managed ? `${api}/embed/${id}` : api;
+    let config = options.config || null;
+    if (!config && managed) {
+      try {
+        const response = await fetch(`${endpoint}/config`, { credentials: "omit", signal: AbortSignal.timeout?.(6000) });
+        if (response.ok) config = await response.json();
+      } catch { /* Defaults below still give a usable widget. */ }
+    }
+    config = config || {};
+    const legacy = options.legacy || {};
+    if (!container && config.hide_mobile && matchMedia("(max-width: 640px)").matches) return null;
+
+    const NAME = config.name || legacy.name || "Ask this site";
+    const GREETING = config.greeting || "Hi! Ask me anything about this site and I’ll point you to the right place.";
+    const TITLE = config.home_title || "How can we help?";
+    const PLACEHOLDER = config.placeholder || "Ask a question…";
+    const LEFT = (config.side || legacy.side) === "left";
+    const LAUNCHER = config.launcher || "sonar";
+    const LABEL = config.label || "Ask us";
+    const OFFSET = Number.isInteger(config.offset) ? Math.min(64, Math.max(8, config.offset)) : 22;
+    const AUTO_OPEN = Number.isInteger(config.auto_open) ? config.auto_open : 0;
+    const LINK_URL = /^https?:\/\//i.test(config.link_url || "") ? config.link_url : "";
+    const LINK_LABEL = LINK_URL ? (config.link_label || "Learn more") : "";
+    const SUGGESTIONS = (Array.isArray(config.suggestions) ? config.suggestions : (legacy.suggestions || []))
+      .map((item) => String(item).trim()).filter(Boolean).slice(0, 4);
+    const RADIUS = RADII[config.radius] || RADII.rounded;
+
+    // ---- colours ----------------------------------------------------------
+    const bodyStyle = getComputedStyle(document.body);
+    const rootStyle = getComputedStyle(document.documentElement);
+    const siteBg = bodyStyle.backgroundColor === "rgba(0, 0, 0, 0)" ? rootStyle.backgroundColor : bodyStyle.backgroundColor;
+    const link = document.querySelector("main a[href], a[href]");
+    const accent = config.accent || legacy.accent || (link ? getComputedStyle(link).color : "#17160F");
+    const accentRgb = rgb(accent);
+    const accentLight = luminance(accentRgb) > 0.45;
+    const siteDark = siteBg !== "rgba(0, 0, 0, 0)" && luminance(rgb(siteBg)) < 0.2;
+    const theme = config.theme === "light" || config.theme === "dark" ? config.theme : siteDark ? "dark" : "light";
+    const font = config.theme === "auto" || !config.theme ? bodyStyle.fontFamily : "";
+    const a = `rgb(${accentRgb.join(" ")})`;
+    const accentInk = theme === "dark"
+      ? (luminance(accentRgb) < 0.12 ? "#f3f4f6" : a)
+      : (accentLight ? `color-mix(in srgb, ${a} 45%, #15171c)` : a);
+    const palette = [
+      `--w-font: ${font || "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"};`,
+      `--w-accent: ${a}; --w-on-accent: ${accentLight ? "#15171c" : "#ffffff"}; --w-accent-ink: ${accentInk};`,
+      `--w-accent-soft: color-mix(in srgb, ${a} 12%, transparent); --w-accent-line: color-mix(in srgb, ${accentInk} 45%, transparent);`,
+      theme === "dark"
+        ? "--w-bg: #15171c; --w-card: #1e2128; --w-soft: #262a32; --w-fg: #f3f4f6; --w-muted: #9aa1ac; --w-muted-strong: #b8bec8; --w-line: #2a2e36; --w-line-strong: #3a3f49; --w-edge: rgb(255 255 255 / .06); --w-hover: rgb(255 255 255 / .06); --w-launcher-dark: #0c0e12;"
+        : "--w-bg: #ffffff; --w-card: #ffffff; --w-soft: #f2f3f5; --w-fg: #15171c; --w-muted: #6b7280; --w-muted-strong: #2b2f36; --w-line: #eceef1; --w-line-strong: #d7dbe0; --w-edge: rgb(15 20 30 / .06); --w-hover: rgb(15 20 30 / .05); --w-launcher-dark: #10151a;",
+      `--w-hero: linear-gradient(160deg, color-mix(in srgb, ${a} ${theme === "dark" ? 26 : 18}%, var(--w-bg)) 0%, color-mix(in srgb, ${a} 6%, var(--w-bg)) 60%, var(--w-bg) 100%);`,
+    ].join("\n");
+
+    // ---- mount ------------------------------------------------------------
+    const host = document.createElement("div");
+    host.id = container ? "compass-preview" : "compass-bot";
+    const side = LEFT ? "left" : "right";
+    host.style.cssText = container
+      ? `position:absolute;z-index:5;bottom:${OFFSET}px;${side}:${OFFSET}px;`
+      : `position:fixed;z-index:2147483647;bottom:${OFFSET}px;${side}:${OFFSET}px;`;
+    (container || document.body).appendChild(host);
+    if (container) {
+      host.style.setProperty("--w-max-h", `${Math.max(360, container.clientHeight - OFFSET - 90)}px`);
+      host.style.setProperty("--w-max-w", `${Math.max(260, container.clientWidth - OFFSET * 2)}px`);
+    }
+    const root = host.attachShadow({ mode: "open" });
+
+    const launcherInner = LAUNCHER === "label"
+      ? `${ICON.chat}<span>${escapeHtml(LABEL)}</span>`
+      : LAUNCHER === "chat" ? ICON.chat : ICON.sonar;
+
+    root.innerHTML = `
+      <style>${styles({ RADIUS, palette, contained: Boolean(container) })}</style>
+      <div class="root side-${side}">
+        <section class="panel" role="dialog" aria-label="${escapeHtml(NAME)}" part="panel">
+          <div class="views">
+            <div class="view home" data-view="home">
+              <div class="hero">
+                <div class="brandrow">
+                  <span class="avatar">${ICON.glyph}</span>
+                  <span class="brandname">${escapeHtml(NAME)}</span>
+                  <button class="icon-btn" data-action="close" type="button" aria-label="Close">${ICON.close}</button>
+                </div>
+                <h2 class="greet">Hi there <span class="wave" style="display:inline-block;color:inherit">👋</span><span>${escapeHtml(TITLE)}</span></h2>
+              </div>
+              <div class="cards">
+                <button class="card" type="button" data-action="ask">
+                  <span class="grow"><strong>Ask a question</strong><small>Get an answer from this site in seconds</small></span>
+                  <span class="go">${ICON.go}</span>
+                </button>
+                ${SUGGESTIONS.length ? `<div class="card list"><span class="list-title">Popular questions</span>
+                  ${SUGGESTIONS.map((q) => `<button class="row" type="button" data-question="${escapeHtml(q)}"><span class="grow">${escapeHtml(q)}</span>${ICON.chev}</button>`).join("")}
+                </div>` : ""}
+                ${LINK_URL ? `<a class="card" href="${escapeHtml(LINK_URL)}" target="_blank" rel="noopener noreferrer">
+                  <span class="grow"><strong>${escapeHtml(LINK_LABEL)}</strong></span>${ICON.ext}</a>` : ""}
+              </div>
+              <a class="powered" href="${REPO}" target="_blank" rel="noopener noreferrer">${ICON.glyph}Powered by Compass</a>
+            </div>
+
+            <div class="view chat" data-view="chat" aria-hidden="true">
+              <div class="bar">
+                <button class="icon-btn" data-action="home" type="button" aria-label="Back">${ICON.back}</button>
+                <div class="who"><span class="avatar sm">${ICON.glyph}</span><span><b>${escapeHtml(NAME)}</b><small>Answers from this site</small></span></div>
+                <button class="icon-btn" data-action="menu" type="button" aria-label="More options" aria-haspopup="true">${ICON.more}</button>
+                <button class="icon-btn" data-action="close" type="button" aria-label="Close">${ICON.close}</button>
+              </div>
+              <div class="menu" role="menu"><button type="button" role="menuitem" data-action="reset">Start a new chat</button></div>
+              <div class="log" role="log" aria-live="polite" aria-label="Conversation"></div>
+              <div class="chips"></div>
+              <form class="composer">
+                <textarea rows="1" maxlength="500" placeholder="${escapeHtml(PLACEHOLDER)}" aria-label="Your question"></textarea>
+                <button class="send" type="submit" aria-label="Send" disabled>${ICON.send}</button>
+              </form>
+            </div>
+
+            <div class="view inbox" data-view="inbox" aria-hidden="true">
+              <div class="bar center"><b>Messages</b><button class="icon-btn" data-action="close" type="button" aria-label="Close">${ICON.close}</button></div>
+              <div class="inbox-body"></div>
+            </div>
+          </div>
+          <nav class="tabs" role="tablist" aria-label="Sections">
+            <button class="tab" type="button" role="tab" data-tab="home" aria-selected="true">${ICON.home}Home</button>
+            <button class="tab" type="button" role="tab" data-tab="inbox" aria-selected="false">${ICON.inbox}Messages</button>
+          </nav>
+        </section>
+        <button class="launcher ${LAUNCHER}" type="button" aria-label="Open ${escapeHtml(NAME)}" aria-expanded="false">
+          <span class="l-closed">${launcherInner}</span><span class="l-open">${ICON.down}</span><i class="badge-dot"></i>
+        </button>
+      </div>`;
+
+    const $ = (selector) => root.querySelector(selector);
+    const shell = $(".root");
+    const launcher = $(".launcher");
+    const views = [...root.querySelectorAll(".view")];
+    const tabs = $(".tabs");
+    const log = $(".log");
+    const chips = $(".chips");
+    const form = $(".composer");
+    const input = $("textarea");
+    const sendBtn = $(".send");
+    const menu = $(".menu");
+    const inboxBody = $(".inbox-body");
+
+    // ---- state ------------------------------------------------------------
+    const storageKey = `compass_chat:${endpoint}`;
+    const targetKey = `${storageKey}:target`;
+    const openedKey = `compass_opened:${endpoint}`;
+    let turns = [];
     try {
       const saved = JSON.parse(sessionStorage.getItem(storageKey) || "[]");
-      if (Array.isArray(saved)) turns = saved.slice(-30);
-    } catch { /* The chat also works with storage disabled. */ }
-  }
+      if (Array.isArray(saved)) turns = saved.slice(-40);
+    } catch { /* Works without storage. */ }
+    let busy = false;
+    let current = "home";
 
-  function scrollConversation() {
-    body.scrollTop = body.scrollHeight;
-  }
+    function save() {
+      try { sessionStorage.setItem(storageKey, JSON.stringify(turns)); } catch { /* Optional. */ }
+    }
 
-  function addTurn(turn) {
-    const row = document.createElement("div");
-    row.className = "message" + (turn.role === "user" ? " visitor" : "");
-    const bubble = document.createElement("p");
-    bubble.className = "bubble";
-    bubble.textContent = turn.text;
-    row.append(bubble);
-    if (typeof turn.url === "string" && /^https?:\/\//i.test(turn.url)) {
-      const link = document.createElement("a");
-      link.className = "go";
-      link.href = turn.url;
-      link.textContent = turn.heading || "Open source page";
-      link.addEventListener("click", (event) => {
-        if (!turn.selector) return;
-        const destination = new URL(link.href);
+    function show(name) {
+      current = name;
+      for (const view of views) view.setAttribute("aria-hidden", String(view.dataset.view !== name));
+      tabs.classList.toggle("hidden", name === "chat");
+      for (const tab of tabs.querySelectorAll(".tab")) tab.setAttribute("aria-selected", String(tab.dataset.tab === name));
+      menu.classList.remove("show");
+      onState?.({ open: shell.classList.contains("open"), view: name });
+      if (name === "inbox") renderInbox();
+      if (name === "chat") {
+        renderChips();
+        requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });
+        if (shell.classList.contains("open")) setTimeout(() => input.focus({ preventScroll: true }), 220);
+      }
+    }
+
+    function setOpen(on, focus = true) {
+      shell.classList.toggle("open", on);
+      shell.classList.remove("unread");
+      launcher.setAttribute("aria-expanded", String(on));
+      launcher.setAttribute("aria-label", `${on ? "Close" : "Open"} ${NAME}`);
+      onState?.({ open: on, view: current });
+      if (on) {
+        try { sessionStorage.setItem(openedKey, "1"); } catch { /* Optional. */ }
+        if (focus && current === "chat") setTimeout(() => input.focus({ preventScroll: true }), 220);
+      }
+    }
+
+    // ---- rendering --------------------------------------------------------
+    function bubble(turn, fresh) {
+      const row = document.createElement("div");
+      row.className = `msg${turn.role === "user" ? " me" : ""}${fresh ? " fresh" : ""}`;
+      const text = document.createElement("div");
+      text.className = "bubble";
+      text.textContent = turn.text;
+      row.append(text);
+      if (turn.role !== "user") {
+        if (typeof turn.url === "string" && /^https?:\/\//i.test(turn.url)) row.append(takeLink(turn));
+        if (turn.link) {
+          const extra = document.createElement("a");
+          extra.className = "take";
+          extra.href = turn.link.url;
+          extra.target = "_blank";
+          extra.rel = "noopener noreferrer";
+          extra.innerHTML = `${ICON.ext}<span>${escapeHtml(turn.link.label)}</span>`;
+          row.append(extra);
+        }
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        meta.textContent = `${NAME} · ${ago(turn.at)}`;
+        row.append(meta);
+      }
+      return row;
+    }
+
+    function takeLink(turn) {
+      const anchor = document.createElement("a");
+      anchor.className = "take";
+      anchor.href = turn.url;
+      anchor.innerHTML = `${ICON.pin}<span>${escapeHtml(turn.heading || "Take me there")}</span>`;
+      if (preview) { anchor.target = "_blank"; anchor.rel = "noopener noreferrer"; return anchor; }
+      anchor.addEventListener("click", (event) => {
+        const destination = new URL(anchor.href);
         const here = new URL(location.href);
-        if (destination.origin === here.origin &&
-            destination.pathname.replace(/\/$/, "") === here.pathname.replace(/\/$/, "") &&
-            destination.search === here.search && highlight(turn.selector)) {
+        const samePage = destination.origin === here.origin &&
+          destination.pathname.replace(/\/$/, "") === here.pathname.replace(/\/$/, "") && destination.search === here.search;
+        if (samePage && turn.selector && highlight(turn.selector, a)) {
           event.preventDefault();
-          open(false);
-          fab.focus({ preventScroll: true });
-        } else if (destination.origin === here.origin) {
-          try { sessionStorage.setItem(targetKey, turn.selector); } catch { /* Navigation can proceed. */ }
+          setOpen(false);
+        } else if (destination.origin === here.origin && turn.selector) {
+          try { sessionStorage.setItem(targetKey, turn.selector); } catch { /* Navigation still works. */ }
         }
       });
-      row.append(link);
+      return anchor;
     }
-    body.append(row);
-    scrollConversation();
-    return row;
-  }
 
-  function remember(turn) {
-    turns.push(turn);
-    turns = turns.slice(-30);
-    try { sessionStorage.setItem(storageKey, JSON.stringify(turns)); } catch { /* Optional state. */ }
-    return addTurn(turn);
-  }
+    function renderLog() {
+      log.replaceChildren(bubble({ role: "assistant", text: GREETING, at: turns[0]?.at,
+        link: LINK_URL ? { url: LINK_URL, label: LINK_LABEL } : null }));
+      for (const turn of turns) log.append(bubble(turn));
+    }
 
-  if (managedId) {
-    for (const turn of turns) addTurn(turn);
-    if (turns.length) chips.style.display = "none";
-    root.querySelector(".reset").addEventListener("click", () => {
-      turns = [];
-      try { sessionStorage.removeItem(storageKey); } catch { /* Optional state. */ }
-      body.replaceChildren(answer);
-      chips.style.display = SUGGESTIONS.length ? "" : "none";
-      input.value = "";
-      input.focus();
-    });
-  }
-
-  async function managedAsk(question) {
-    const history = turns.filter((turn) => turn.role === "user").slice(-6).map((turn) => turn.text);
-    const reset = root.querySelector(".reset");
-    sendBtn.disabled = true;
-    reset.disabled = true;
-    chips.style.display = "none";
-    panel.classList.add("thinking");
-    input.value = "";
-    remember({ role: "user", text: question });
-    const pending = addTurn({ role: "assistant", text: "Looking that up…" });
-    try {
-      const response = await fetch(endpoint + "/query", {
-        method: "POST",
-        credentials: "omit",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: question, history }),
-        signal: AbortSignal.timeout?.(25000),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        const failure = new Error(data.error);
-        failure.fromServer = Boolean(data.error);
-        throw failure;
+    function renderChips() {
+      chips.replaceChildren();
+      if (turns.length || !SUGGESTIONS.length) return;
+      for (const question of SUGGESTIONS.slice(0, 3)) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "chip";
+        chip.textContent = question;
+        chip.addEventListener("click", () => ask(question));
+        chips.append(chip);
       }
-      pending.remove();
-      remember({ role: "assistant", text: data.found ? data.explanation : data.reason,
-        url: data.url, heading: data.heading, selector: data.selector });
-    } catch (failure) {
-      pending.querySelector(".bubble").textContent = failure.fromServer
-        ? failure.message : "Compass couldn’t connect. Please try again.";
-      if (!input.value) input.value = question;
-    } finally {
-      panel.classList.remove("thinking");
-      sendBtn.disabled = false;
-      reset.disabled = false;
-      if (panel.classList.contains("open")) input.focus();
     }
-  }
 
-  async function ask(q) {
-    if (managedId) {
-      if (!sendBtn.disabled) await managedAsk(q);
-      return;
-    }
-    if (sendBtn.disabled) return;
-    chips.style.display = "none";          // they have served their purpose
-    panel.classList.add("thinking");        // the core starts pinging
-    say("Sounding…", true);
-    sendBtn.disabled = true;
-    try {
-      const res = await fetch(endpoint + "/query", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: q, site_id: SITE }),
-      });
-      const data = await res.json();
-
-      if (!data.found) {
-        say(escapeHtml(data.reason || data.error || "I don't have anything on that."), true);
+    function renderInbox() {
+      const last = [...turns].reverse().find((turn) => turn.role !== "user") || turns[turns.length - 1];
+      if (!last) {
+        inboxBody.innerHTML = `<div class="empty"><svg class="big" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 4h18v13H8l-5 4z"/><path d="M7 9h10M7 12.5h6" stroke="var(--w-bg)" stroke-width="2" stroke-linecap="round"/></svg>
+          <b>No messages yet</b><p>Questions you ask will show up here.</p>
+          <button class="pill" type="button" data-action="ask">Ask a question ${ICON.go}</button></div>`;
         return;
       }
-
-      const head = `<div class="heading">${escapeHtml(data.heading)}</div>`;
-      const text = `<div class="text">${escapeHtml(data.explanation)}</div>`;
-
-      // Normalise both sides before comparing: strip a trailing slash and drop
-      // any fragment, so "/about/" and "/about#team" both equal "/about".
-      // Without this a same-page answer reads as a different page and the
-      // visitor gets a pointless link to where they already are.
-      const samePage = !data.url ||
-        data.url.replace(/\/$/, "") === location.href.split("#")[0].replace(/\/$/, "");
-
-      if (samePage) {
-        // ANSWER-ONLY CHUNKS: a fact typed by a human has no selector, because
-        // it was never on a page. There is nothing to scroll to and nothing
-        // wrong, so say nothing about locating anything. Without this branch
-        // querySelector(null) coerces to the string "null", matches nothing,
-        // and a correct answer ends up apologising.
-        if (!data.selector) { say(head + text, false); return; }
-
-        const ok = highlight(data.selector);
-        say(head + text + (ok
-          ? `<div class="muted" style="margin-top:8px">Taking you there</div>`
-          : `<div class="muted" style="margin-top:8px">Couldn't find it on this page</div>`), false);
-      } else {
-        // CROSS-PAGE: clicking through destroys this script and runs it fresh
-        // on the new page with no memory. sessionStorage survives navigation
-        // within the tab; the block at the bottom of this file picks it up.
-        // Scoped to the tab, not localStorage, so a stale target cannot make a
-        // random future visit scroll somewhere unexpected days later.
-        if (data.selector) sessionStorage.setItem("compass_target", data.selector);
-        say(head + text +
-          `<a class="go" href="${escapeHtml(data.url)}">Take me there</a>`, false);
-      }
-    } catch (e) {
-      // Network failure, CORS rejection, invalid JSON, or the server asleep.
-      // Says what happened and what to do, in the interface's voice.
-      say("Can't reach the assistant right now. Try again in a moment.", true);
-    } finally {
-      // `finally` runs on every path including the early returns, so the
-      // button is never left permanently disabled.
-      panel.classList.remove("thinking");
-      sendBtn.disabled = false;
-      input.select();
+      inboxBody.innerHTML = `<button class="thread" type="button" data-action="chat"><span class="avatar sm">${ICON.glyph}</span>
+        <span class="grow"><b>${escapeHtml(NAME)}<small>${ago(last.at)}</small></b><p>${escapeHtml(last.text)}</p></span>${ICON.chev}</button>`;
     }
+
+    // ---- asking -----------------------------------------------------------
+    async function ask(raw) {
+      const question = String(raw || "").trim();
+      if (!question || busy) return;
+      busy = true;
+      if (current !== "chat") show("chat");
+      const history = turns.filter((turn) => turn.role === "user").slice(-6).map((turn) => turn.text);
+      const mine = { role: "user", text: question, at: Date.now() };
+      turns.push(mine);
+      save();
+      log.append(bubble(mine, true));
+      chips.replaceChildren();
+      input.value = "";
+      resize();
+      const typing = document.createElement("div");
+      typing.className = "msg fresh";
+      typing.innerHTML = '<div class="bubble typing" aria-label="Typing"><i></i><i></i><i></i></div>';
+      log.append(typing);
+      log.scrollTop = log.scrollHeight;
+      let reply;
+      try {
+        const response = await fetch(`${endpoint}/query`, {
+          method: "POST",
+          credentials: "omit",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(managed ? { query: question, history } : { query: question, site_id: options.site }),
+          signal: AbortSignal.timeout?.(25000),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw Object.assign(new Error(data.error || data.detail || ""), { fromServer: Boolean(data.error || data.detail) });
+        reply = { role: "assistant", text: data.found ? data.explanation : (data.reason || "I couldn’t find that on this site."),
+          url: data.found ? data.url : null, heading: data.heading, selector: data.selector, at: Date.now() };
+      } catch (failure) {
+        reply = { role: "assistant", text: failure.fromServer ? failure.message : "Compass couldn’t connect. Please try again.", at: Date.now(), failed: true };
+        input.value = question;
+      }
+      typing.remove();
+      if (!reply.failed) { turns.push(reply); save(); }
+      log.append(bubble(reply, true));
+      log.scrollTop = log.scrollHeight;
+      busy = false;
+      resize();
+      if (!shell.classList.contains("open")) shell.classList.add("unread");
+    }
+
+    function resize() {
+      input.style.height = "auto";
+      input.style.height = `${Math.min(120, input.scrollHeight)}px`;
+      sendBtn.disabled = busy || !input.value.trim();
+    }
+
+    // ---- events -----------------------------------------------------------
+    launcher.addEventListener("click", () => setOpen(!shell.classList.contains("open")));
+    root.addEventListener("click", (event) => {
+      const target = event.target.closest("[data-action], [data-tab], [data-question]");
+      if (!target) { if (!event.target.closest(".menu, [data-action='menu']")) menu.classList.remove("show"); return; }
+      if (target.dataset.tab) return show(target.dataset.tab);
+      if (target.dataset.question) return ask(target.dataset.question);
+      switch (target.dataset.action) {
+        case "close": setOpen(false); launcher.focus({ preventScroll: true }); break;
+        case "ask": case "chat": show("chat"); break;
+        case "home": show("home"); break;
+        case "menu": menu.classList.toggle("show"); break;
+        case "reset":
+          turns = []; save(); renderLog(); renderChips(); menu.classList.remove("show"); input.focus();
+          break;
+        default:
+      }
+    });
+    root.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && shell.classList.contains("open")) {
+        if (menu.classList.contains("show")) { menu.classList.remove("show"); return; }
+        setOpen(false); launcher.focus({ preventScroll: true });
+      }
+    });
+    input.addEventListener("input", resize);
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); ask(input.value); }
+    });
+    form.addEventListener("submit", (event) => { event.preventDefault(); ask(input.value); });
+
+    renderLog();
+    show(startView || (turns.length && !container ? "chat" : "home"));
+
+    // Ages in the chat ("2m ago") refresh while the panel is open.
+    const ticker = setInterval(() => {
+      if (!shell.classList.contains("open")) return;
+      root.querySelectorAll(".msg:not(.me) .meta").forEach((meta, index) => {
+        const turn = index === 0 ? { at: turns[0]?.at } : turns.filter((t) => t.role !== "user")[index - 1];
+        if (turn) meta.textContent = `${NAME} · ${ago(turn.at)}`;
+      });
+    }, 30000);
+
+    let openedBefore = false;
+    try { openedBefore = Boolean(sessionStorage.getItem(openedKey)); } catch { /* Optional. */ }
+    let autoTimer = 0;
+    if (startOpen) requestAnimationFrame(() => setOpen(true, false));
+    else if (!container && AUTO_OPEN > 0 && !openedBefore) {
+      autoTimer = setTimeout(() => { if (!shell.classList.contains("open")) setOpen(true, false); }, AUTO_OPEN * 1000);
+    }
+
+    // The second half of a cross-page "Take me there".
+    if (!container) {
+      let pending;
+      try { pending = sessionStorage.getItem(targetKey); if (pending) sessionStorage.removeItem(targetKey); } catch { /* Optional. */ }
+      if (pending && pending !== "null") {
+        const run = () => setTimeout(() => highlight(pending, a), 450);
+        if (document.readyState === "complete") run(); else addEventListener("load", run, { once: true });
+      }
+    }
+
+    return {
+      open: () => setOpen(true),
+      close: () => setOpen(false),
+      destroy() { clearInterval(ticker); clearTimeout(autoTimer); host.remove(); },
+    };
   }
 
-  form.addEventListener("submit", (e) => {
-    e.preventDefault();                     // never reload the host page
-    const q = input.value.trim();
-    if (q) ask(q);
-  });
+  window.CompassWidget = {
+    mount(container, options = {}) {
+      const api = options.api || (script ? new URL(script.src, location.href).origin : location.origin);
+      return boot({ ...options, api, container });
+    },
+  };
 
-  // ---- the second half of the cross-page handoff -------------------------
-  let pending;
-  try {
-    pending = sessionStorage.getItem(targetKey);
-    if (pending) sessionStorage.removeItem(targetKey);
-  } catch { /* Navigation also works without storage. */ }
-  if (pending && pending !== "null") {
-    // After load, so the target element exists and images have settled enough
-    // for scrollIntoView to land in the right place.
-    if (document.readyState === "complete") setTimeout(() => highlight(pending), 450);
-    else addEventListener("load", () => setTimeout(() => highlight(pending), 450), { once: true });
-  }
+  // ---- auto start from the <script> tag -------------------------------------
+  if (!script || script.dataset.manual !== undefined) return;
+  const data = script.dataset;
+  const id = data.compass || "";
+  if (id && !/^[0-9a-f-]{36}$/i.test(id)) return;
+  const start = () => {
+    if (document.getElementById("compass-bot")) return;
+    boot({
+      id,
+      api: data.api || (id ? new URL(script.src).origin : "https://compassai-fm0k.onrender.com"),
+      site: data.site || location.hostname,
+      legacy: {
+        name: data.name, accent: data.accent, side: data.side,
+        suggestions: data.suggestions ? data.suggestions.split("|") : (id ? [] : ["How do I join?", "What projects are there?", "Who do I contact?"]),
+      },
+    });
+  };
+  if (document.body) start(); else addEventListener("DOMContentLoaded", start, { once: true });
 })();

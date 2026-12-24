@@ -19,6 +19,7 @@ DEFAULTS = {
     "hide_mobile": False,
     "link_label": "",         # optional button under the welcome message
     "link_url": "",
+    "home_title": "How can we help?",  # big line on the widget's home screen
 }
 
 CHOICES = {
@@ -26,7 +27,7 @@ CHOICES = {
     "launcher": {"sonar", "chat", "label"},
     "radius": {"sharp", "rounded", "round"},
 }
-TEXT_LIMITS = {"label": 30, "placeholder": 60, "link_label": 40, "link_url": 300}
+TEXT_LIMITS = {"label": 30, "placeholder": 60, "link_label": 40, "link_url": 300, "home_title": 60}
 MAX_SUGGESTIONS = 4
 SUGGESTION_LIMIT = 80
 
@@ -50,6 +51,8 @@ def clean(raw):
         style[key] = value.strip()
     if style["launcher"] == "label" and not style["label"]:
         return None, "Enter the text for your launcher button."
+    if not style["home_title"]:
+        style["home_title"] = DEFAULTS["home_title"]
     if bool(style["link_label"]) != bool(style["link_url"]):
         return None, "Add both a button label and a link, or leave both empty."
     if style["link_url"]:

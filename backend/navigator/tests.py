@@ -141,6 +141,7 @@ class WidgetStyle(TestCase):
     def test_defaults_and_knowledge_suggestions(self):
         config = self.client.get(f"/embed/{self.workspace.public_id}/config").json()
         self.assertEqual(config["theme"], "auto")
+        self.assertEqual(config["home_title"], "How can we help?")
         self.assertEqual(config["suggestions"], ["What are your hours?"])
 
     def test_saved_style_reaches_widget(self):
