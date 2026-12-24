@@ -262,6 +262,14 @@ export default function Dashboard() {
     run("rotate", () => request("/owner/verification/rotate", {}), "New token created.");
   }
 
+  function teamTest() {
+    run("team-test", async () => {
+      const { sent } = await request("/owner/discord", { action: "test" });
+      await loadTeam();
+      setNotice({ text: sent ? `Test sent, plus ${sent} waiting question${sent === 1 ? "" : "s"}. Check Discord.` : "Test message sent. Check Discord." });
+    });
+  }
+
   function teamAction(action) {
     if (action === "unlink" && !confirm("Stop sending unanswered questions to Discord?")) return;
     run("team", async () => { setTeam(await request("/owner/discord", { action })); },
@@ -486,6 +494,8 @@ export default function Dashboard() {
                 <div><strong>{team.answered}</strong><span>Answered from Discord</span></div>
               </div>
               <div className="actions">
+                <button type="button" className="button primary" onClick={teamTest} disabled={Boolean(pending)}>
+                  {pending === "team-test" ? "Sending…" : "Send test message"}</button>
                 <button type="button" className="button secondary" onClick={loadTeam} disabled={Boolean(pending)}>Refresh</button>
                 <button type="button" className="link-button muted" onClick={() => teamAction("unlink")} disabled={Boolean(pending)}>Unlink Discord</button>
               </div>
