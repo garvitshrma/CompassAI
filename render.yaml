@@ -21,9 +21,9 @@ services:
     #
     # The import path changed with the move: `from retrieval import model`
     # became `from core.retrieval import model`.
-    buildCommand: |
-      pip install -r requirements.txt
-      cd ../frontend && npm ci && npm run build
+    # Backend only. The dashboard (frontend/) is deployed on Vercel, which
+    # proxies /owner, /embed and /compass-widget.js here (frontend/vercel.json).
+    buildCommand: pip install -r requirements.txt
 
     # ---- was: uvicorn api:app --host 0.0.0.0 --port $PORT ------------------
     # gunicorn is the WSGI server; "compass.wsgi:application" means "import
@@ -64,9 +64,15 @@ services:
         sync: false
       - key: ADMIN_TOKEN
         sync: false
-      # Internal Database URL of a Render Postgres instance. Without it the
-      # owner database is a SQLite file that every deploy wipes.
+      # Supabase "Session pooler" connection string, e.g.
+      # postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres
+      # REQUIRED. Without it accounts, workspaces and crawled sites go into a
+      # SQLite file on Render's disk, which every deploy and spin-down wipes.
       - key: DATABASE_URL
+        sync: false
+      # The Vercel URL of the dashboard, e.g. https://compass.vercel.app
+      # (comma-separate several). Needed for sign-in (CSRF) and widget preview.
+      - key: COMPASS_FRONTEND_ORIGINS
         sync: false
       # The local embedding model needs ~250MB and gets the process killed on a
       # 512MB instance. "off" = lexical search + LLM, about 80MB in total.

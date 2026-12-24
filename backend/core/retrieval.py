@@ -55,6 +55,7 @@ Usage from api.py:
     from retrieval import load_all_sites, load_site, search, model
 """
 
+import io
 import json
 import os
 from pathlib import Path
@@ -70,6 +71,8 @@ import numpy as np
 # faster successor to the older `fuzzywuzzy`).
 # read more: https://rapidfuzz.github.io/RapidFuzz/
 from rapidfuzz import fuzz
+
+from core import site_store
 
 # fastembed runs sentence-transformer models through ONNX Runtime instead of
 # PyTorch. See EMBED_MODEL below for why that choice is load-bearing.
@@ -99,7 +102,7 @@ EMBEDDINGS_ON = os.environ.get("COMPASS_EMBEDDINGS", "on").strip().lower() not i
 #
 # (This whole constant disappears when the indexes move to Postgres. Until then
 #  it has to be correct, because "silently empty" is the worst failure mode.)
-SITES_DIR = Path(__file__).resolve().parent.parent / "sites"
+SITES_DIR = site_store.SITES_DIR   # disk fallback; real storage is core/site_store.py
 
 # THE EMBEDDING MODEL — and why this exact one.
 #   all-MiniLM-L6-v2 is the standard "small and good enough" sentence embedding
@@ -391,14 +394,13 @@ def embed_site(site_id):
     """(Re)build embeddings.npy for one site from its chunks.json.
 
     This is the expensive operation in the whole system — every chunk has to go
-    through the neural network. For a few hundred chunks it takes seconds, which
-    is why we cache the result to disk rather than recomputing at startup.
+    through the neural network. The result is saved through site_store (the
+    database in production) so it is not recomputed at every boot.
 
     Called whenever the chunk set CHANGES: after /register, /auto-register, or
-    /ingest in api.py.
+    /ingest.
     """
-    d = site_dir(site_id)
-    chunks = json.loads((d / "chunks.json").read_text(encoding="utf-8"))
+    chunks = json.loads(site_store.read(site_id, "chunks.json").decode("utf-8"))
     print(f"[{site_id}] embedding {len(chunks)} chunks...")
 
     # The list comprehension preserves chunks.json's order, which preserves the
@@ -409,76 +411,51 @@ def embed_site(site_id):
         # Never overwrite real cached embeddings with placeholders.
         return chunks, vecs
 
-    # .npy is NumPy's own binary format. Compared to saving as JSON it is far
-    # smaller (raw float32 bytes, no text encoding) and loads near-instantly
-    # via memory mapping rather than being parsed.
-    # read more: https://numpy.org/doc/stable/reference/generated/numpy.save.html
-    np.save(d / "embeddings.npy", vecs)
+    # .npy is NumPy's own binary format: raw float32 bytes, small and fast to
+    # load. It is written to memory first and stored as one binary value.
+    buffer = io.BytesIO()
+    np.save(buffer, vecs)
+    site_store.write(site_id, "embeddings.npy", buffer.getvalue())
     return chunks, vecs
 
 
 def load_site(site_id, reembed=False):
     """Load one site's chunks + vectors. Embeds if missing or reembed=True.
 
-    THE CACHE-VALIDITY CHECK IS THE INTERESTING LINE HERE.
-
-    We must never use a stale embeddings.npy, because the search code assumes
-    row i of the matrix corresponds to chunks[i]. If someone edits chunks.json
-    and we load an old matrix, every result silently points at the WRONG text —
-    a bug that produces no error, just quietly wrong answers.
-
-    `len(vecs) == len(chunks)` is a cheap, imperfect but very effective guard:
-    almost any real change to a site (a page added, removed, or re-crawled)
-    changes the chunk count. It would miss an edit that changes text while
-    keeping the count identical, which is why /ingest in api.py additionally
-    tracks a SHA-256 hash of each page's HTML.
+    The search code assumes row i of the matrix corresponds to chunks[i], so a
+    stale embeddings.npy would silently point every result at the WRONG text.
+    `len(vecs) == len(chunks)` is a cheap guard: almost any real change to a
+    site changes the chunk count.
     """
-    d = site_dir(site_id)
-    chunks = json.loads((d / "chunks.json").read_text(encoding="utf-8"))
-    cache = d / "embeddings.npy"
-    if cache.exists() and not reembed:
-        vecs = np.load(cache)
+    chunks = json.loads(site_store.read(site_id, "chunks.json").decode("utf-8"))
+    cached = None if reembed else site_store.read(site_id, "embeddings.npy")
+    if cached:
+        vecs = np.load(io.BytesIO(cached))
         if len(vecs) == len(chunks):
             return chunks, vecs
     return embed_site(site_id)
 
 
 def load_all_sites():
-    """Load every site under sites/ into {site_id: (chunks, vecs)}.
+    """Load every stored site into {site_id: (chunks, vecs)}.
     Called once at API startup.
 
-    The returned dict IS the server's whole in-memory database:
+    The returned dict IS the server's in-memory search index:
 
         {"openlake.in": (chunks_list, vectors_matrix), "gdg.dev": (...), ...}
 
-    Doing this once at boot means individual requests never touch the disk or
-    the embedder — a query is pure in-memory maths, which is why it is fast.
+    Doing this once at boot means individual requests never touch the database
+    or the embedder — a query is pure in-memory maths, which is why it is fast.
     """
     registry = {}
-
-    # A brand-new deployment has no sites/ folder yet. Returning an empty
-    # registry lets the server boot successfully and accept /auto-register
-    # calls, rather than crashing on startup.
-    if not SITES_DIR.exists():
-        return registry
-
-    # `sorted()` gives deterministic load order, which makes startup logs
-    # comparable between runs — small thing, genuinely useful when debugging.
-    for d in sorted(SITES_DIR.iterdir()):
-        # Two guards: it must be a directory (ignore stray files like .DS_Store
-        # or .gitkeep), and it must actually contain chunks.json (ignore a
-        # half-written folder from a crash mid-write).
-        if d.is_dir() and (d / "chunks.json").exists():
-            try:
-                registry[d.name] = load_site(d.name)
-                print(f"loaded site '{d.name}' ({len(registry[d.name][0])} chunks)")
-            except Exception as e:
-                # DELIBERATE FAULT ISOLATION: one site with corrupt JSON must
-                # not prevent the server from starting and serving the other
-                # nine. We log and skip. In a multi-tenant system, blast-radius
-                # containment like this is the difference between one broken
-                # customer and total downtime.
-                print(f"skip site '{d.name}': {e}")
+    for sid in site_store.site_ids():
+        try:
+            registry[sid] = load_site(sid)
+            print(f"loaded site '{sid}' ({len(registry[sid][0])} chunks)")
+        except Exception as e:
+            # One site with corrupt data must not stop the server from starting
+            # and serving the others. We log and skip.
+            print(f"skip site '{sid}': {e}")
     return registry
 
 

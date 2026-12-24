@@ -96,12 +96,35 @@ APPEND_SLASH = False
 WSGI_APPLICATION = "compass.wsgi.application"
 
 # ---- database --------------------------------------------------------------
-# Production uses Postgres through DATABASE_URL (Render Postgres, Neon, Supabase).
-# Without it, a local SQLite file is used. On Render's filesystem that file is
-# wiped on every deploy, taking every account and widget ID with it.
+# Production uses Supabase Postgres through DATABASE_URL. It holds the owner
+# accounts and workspaces AND the crawled site indexes (navigator.SiteFile), so
+# nothing important lives on Render's disk, which is wiped on every deploy and
+# every spin-down.
+#
+# Use Supabase's "Session pooler" connection string (port 5432 on
+# *.pooler.supabase.com). Render cannot reach the direct db.<ref>.supabase.co
+# host, which is IPv6-only. The "Transaction pooler" (port 6543) works too; the
+# settings below then turn off the features it does not support.
+#
+# Without DATABASE_URL, a local SQLite file is used (development only).
 if os.environ.get("DATABASE_URL"):
     import dj_database_url
-    DATABASES = {"default": dj_database_url.config(conn_max_age=600, conn_health_checks=True)}
+    _url = os.environ["DATABASE_URL"]
+    # Supabase needs SSL. Skip forcing it for a local database, or when the URL
+    # already says what it wants with ?sslmode=...
+    _local = any(host in _url for host in ("@localhost", "@127.0.0.1", "@db:", "@%2F"))
+    _local = _local or "sslmode=" in _url
+    _transaction_pooler = ":6543/" in _url
+    DATABASES = {"default": dj_database_url.parse(
+        _url,
+        conn_max_age=0 if _transaction_pooler else 600,
+        conn_health_checks=True,
+        ssl_require=not _local,
+    )}
+    if _transaction_pooler:
+        # PgBouncer in transaction mode hands each query to any connection, so
+        # server-side cursors (used by .iterator()) would break.
+        DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
 else:
     DATABASES = {"default": {
         "ENGINE": "django.db.backends.sqlite3",

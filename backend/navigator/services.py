@@ -14,7 +14,8 @@ Nothing in this file changed during the port except `print()` becoming
 import json
 import logging
 
-from core.retrieval import embed_site, site_dir
+from core import site_store
+from core.retrieval import embed_site
 
 from navigator.state import STATE, get_site_lock, invalidate_cache
 
@@ -101,7 +102,7 @@ def origin_ok(origin: str, sid: str) -> bool:
 
 
 def read_site_json(sid, name, default):
-    """Read a JSON file from a site's folder, returning `default` on any problem.
+    """Read one of a site's JSON files, returning `default` on any problem.
 
     WHY SWALLOW THE EXCEPTION?
     Both files this reads are caches we can rebuild. If meta.json is corrupt
@@ -110,10 +111,10 @@ def read_site_json(sid, name, default):
     we are lenient about recoverable state but NOT about the request itself,
     which the serializers validate strictly.
     """
-    p = site_dir(sid) / name
-    if p.exists():
+    raw = site_store.read(sid, name)
+    if raw:
         try:
-            return json.loads(p.read_text(encoding="utf-8"))
+            return json.loads(raw.decode("utf-8"))
         except Exception:
             pass          # fall through to the default
     return default
@@ -127,10 +128,7 @@ def save_site_callback(sid):
     """
     def save(chunks):
         with get_site_lock(sid):
-            d = site_dir(sid)
-            d.mkdir(parents=True, exist_ok=True)
-            (d / "chunks.json").write_text(
-                json.dumps(chunks, ensure_ascii=False), encoding="utf-8")
+            site_store.write(sid, "chunks.json", json.dumps(chunks, ensure_ascii=False))
             STATE["sites"][sid] = embed_site(sid)
             invalidate_cache(sid)
             log.info("[site] %s crawl saved: %d sections", sid, len(chunks))

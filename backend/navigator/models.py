@@ -49,3 +49,16 @@ class VisitorQuestion(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class SiteFile(models.Model):
+    """One file of a crawled site's search index (chunks.json, embeddings.npy,
+    meta.json). Kept in the database so a redeploy or spin-down on Render no
+    longer wipes the sites Compass has indexed. See core/site_store.py."""
+    site_id = models.CharField(max_length=253, db_index=True)
+    name = models.CharField(max_length=64)
+    data = models.BinaryField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["site_id", "name"], name="unique_site_file")]

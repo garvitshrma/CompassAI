@@ -67,7 +67,8 @@ from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 
 # The core pipeline — untouched by this port.
-from core.retrieval import embed_site, site_dir
+from core import site_store
+from core.retrieval import embed_site
 from core.answer import answer as answer_query
 from core.indexer import chunk_rendered, index_site
 from core.page_query import query_page
@@ -419,12 +420,7 @@ def register(request):
         raise HttpError(400, f"chunks missing fields: {sorted(missing)}")
 
     # ---- persist, then embed, then publish -------------------------------
-    d = site_dir(sid)
-    # parents=True creates intermediate folders (sites/ itself, if absent);
-    # exist_ok=True makes re-registering an existing site work.
-    d.mkdir(parents=True, exist_ok=True)
-    (d / "chunks.json").write_text(
-        json.dumps(body["chunks"], indent=2, ensure_ascii=False), encoding="utf-8")
+    site_store.write(sid, "chunks.json", json.dumps(body["chunks"], ensure_ascii=False))
 
     # Write to disk FIRST, then embed. Order matters: embed_site reads
     # chunks.json off the disk, and persisting first means a crash between the
@@ -544,14 +540,9 @@ def auto_register(request):
                                         "found. The site may require JavaScript "
                                         "to render."})
 
-        # IMPORTANT CAVEAT: on Render's free tier the filesystem is EPHEMERAL —
-        # a redeploy or restart wipes it. So this persistence is best-effort.
-        # The system self-heals anyway, because the next visitor triggers
-        # auto-register (or /ingest) all over again.
-        d = site_dir(sid)
-        d.mkdir(parents=True, exist_ok=True)
-        (d / "chunks.json").write_text(
-            json.dumps(raw_chunks, indent=2, ensure_ascii=False), encoding="utf-8")
+        # Saved to the database (core/site_store.py), so it survives Render
+        # redeploys and spin-downs.
+        site_store.write(sid, "chunks.json", json.dumps(raw_chunks, ensure_ascii=False))
 
         chunks, vecs = embed_site(sid)
         STATE["sites"][sid] = (chunks, vecs)
@@ -683,10 +674,7 @@ def ingest(request):
         for i, c in enumerate(merged):
             c["id"] = i
 
-        d = site_dir(sid)
-        d.mkdir(parents=True, exist_ok=True)
-        (d / "chunks.json").write_text(
-            json.dumps(merged, indent=2, ensure_ascii=False), encoding="utf-8")
+        site_store.write(sid, "chunks.json", json.dumps(merged, ensure_ascii=False))
 
         # Record the new fingerprint only AFTER the chunks were written
         # successfully. Saving the hash first and then crashing would mark the
@@ -694,8 +682,7 @@ def ingest(request):
         # would never be retried. Ordering side effects so a crash leaves you
         # retrying rather than silently skipping is a general rule.
         meta["hashes"][url] = page_hash
-        (d / "meta.json").write_text(
-            json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+        site_store.write(sid, "meta.json", json.dumps(meta, ensure_ascii=False))
 
         # RE-EMBED THE WHOLE SITE. Honest note on the trade-off: this is O(all
         # chunks) work for what was an O(one page) change, and on a large site
