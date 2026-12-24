@@ -154,8 +154,15 @@ class WidgetStyle(TestCase):
 
     def test_invalid_style_rejected(self):
         for bad in ({"theme": "neon"}, {"offset": 500}, {"suggestions": ["x"] * 5},
-                    {"launcher": "label", "label": ""}, {"hide_mobile": "yes"}, {"auto_open": True}):
+                    {"launcher": "label", "label": ""}, {"hide_mobile": "yes"}, {"auto_open": True},
+                    {"link_label": "GitHub", "link_url": ""}, {"link_label": "x", "link_url": "javascript:alert(1)"}):
             self.assertEqual(self.save(bad).status_code, 400, bad)
+
+    def test_greeting_link(self):
+        response = self.save({"link_label": "Star on GitHub", "link_url": "https://github.com/garvitshrma/compassai"})
+        self.assertEqual(response.status_code, 200, response.content)
+        config = self.client.get(f"/embed/{self.workspace.public_id}/config").json()
+        self.assertEqual(config["link_url"], "https://github.com/garvitshrma/compassai")
 
     def test_post_without_style_keeps_it(self):
         self.save({"theme": "light"})

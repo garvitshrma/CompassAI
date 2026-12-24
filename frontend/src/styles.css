@@ -234,6 +234,8 @@ fieldset { padding: 0; margin: 0; border: 0; min-inline-size: 0; }
 .grid-2 > .field { margin-bottom: 16px; }
 .panel-section > .grid-2:last-child > .field { margin-bottom: 0; }
 .stack { display: grid; gap: 6px; }
+.grid-2.tight { gap: 8px; }
+.greet-link { margin-top: 2px; }
 .field-row { display: flex; gap: 8px; }
 .field-row input { min-width: 0; }
 .workspace input, .workspace textarea, .workspace select { background: #0e100f; border-color: #2a302b; border-radius: 8px; padding: 9px 11px; font-size: .92rem; }

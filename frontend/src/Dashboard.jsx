@@ -13,7 +13,7 @@ const tabs = [
 ];
 const STYLE_DEFAULTS = {
   theme: "auto", launcher: "sonar", label: "Ask us", radius: "rounded", placeholder: "Ask a question",
-  suggestions: [], offset: 22, auto_open: 0, hide_mobile: false,
+  suggestions: [], offset: 22, auto_open: 0, hide_mobile: false, link_label: "", link_url: "",
 };
 const editable = ["name", "greeting", "accent", "side", "website", "knowledge", "style"];
 const fields = (workspace) => ({
@@ -358,6 +358,12 @@ export default function Dashboard() {
                     <Field label="Input placeholder"><input value={style.placeholder} onChange={(e) => setStyle("placeholder", e.target.value)} maxLength={60} /></Field>
                   </div>
                   <Field label="Welcome message"><textarea name="greeting" value={draft.greeting} onChange={update} rows={2} maxLength={240} required /></Field>
+                  <Field label="Button under the welcome message" hint="Optional. Opens in a new tab, e.g. your GitHub repo or a sign-up page.">
+                    <div className="grid-2 tight">
+                      <input value={style.link_label} onChange={(e) => setStyle("link_label", e.target.value)} maxLength={40} placeholder="Star Compass on GitHub" aria-label="Button label" />
+                      <input type="url" value={style.link_url} onChange={(e) => setStyle("link_url", e.target.value)} maxLength={300} placeholder="https://github.com/…" aria-label="Button link" />
+                    </div>
+                  </Field>
                   <Field label="Starter questions" hint="Up to four. If empty, Compass uses questions from your custom answers.">
                     <div className="stack">
                       {[...Array(suggestionRows).keys()].map((index) => <input key={index} value={style.suggestions[index] || ""} maxLength={80}
@@ -483,6 +489,7 @@ export default function Dashboard() {
               ? <Chat name={draft.name || "Compass"} greeting={draft.greeting || "What can I help you find?"}
                 accent={validAccent(draft.accent) ? draft.accent : undefined} theme={style.theme} radius={style.radius}
                 placeholder={style.placeholder || "Ask a question"} suggestions={suggestions}
+                link={style.link_url ? { label: style.link_label, url: style.link_url } : null}
                 onClose={() => setPreviewOpen(false)} ask={(question, history) => queryWidget(workspace.id, question, history)} />
               : <span className={`launcher-wrap theme-${style.theme}`} style={validAccent(draft.accent) ? { "--chat-accent": draft.accent } : undefined}>
                 <Launcher style={style} name={draft.name} onClick={() => setPreviewOpen(true)} />

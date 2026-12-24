@@ -5,6 +5,8 @@ database; `merged()` fills the gaps from DEFAULTS, so adding an option later
 needs no migration.
 """
 
+from urllib.parse import urlsplit
+
 DEFAULTS = {
     "theme": "auto",          # auto = use the host site's colours
     "launcher": "sonar",      # sonar | chat | label
@@ -15,6 +17,8 @@ DEFAULTS = {
     "offset": 22,             # px from the bottom and side of the screen
     "auto_open": 0,           # seconds before opening by itself, 0 = never
     "hide_mobile": False,
+    "link_label": "",         # optional button under the welcome message
+    "link_url": "",
 }
 
 CHOICES = {
@@ -22,7 +26,7 @@ CHOICES = {
     "launcher": {"sonar", "chat", "label"},
     "radius": {"sharp", "rounded", "round"},
 }
-TEXT_LIMITS = {"label": 30, "placeholder": 60}
+TEXT_LIMITS = {"label": 30, "placeholder": 60, "link_label": 40, "link_url": 300}
 MAX_SUGGESTIONS = 4
 SUGGESTION_LIMIT = 80
 
@@ -46,6 +50,12 @@ def clean(raw):
         style[key] = value.strip()
     if style["launcher"] == "label" and not style["label"]:
         return None, "Enter the text for your launcher button."
+    if bool(style["link_label"]) != bool(style["link_url"]):
+        return None, "Add both a button label and a link, or leave both empty."
+    if style["link_url"]:
+        parts = urlsplit(style["link_url"])
+        if parts.scheme not in {"http", "https"} or not parts.netloc:
+            return None, "Enter a link that starts with https://"
     suggestions = style["suggestions"]
     if not isinstance(suggestions, list) or len(suggestions) > MAX_SUGGESTIONS or any(
             not isinstance(item, str) or len(item.strip()) > SUGGESTION_LIMIT for item in suggestions):

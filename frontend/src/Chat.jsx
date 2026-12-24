@@ -3,7 +3,7 @@ import { ArrowUp, Compass, ExternalLink, RotateCcw, X } from "lucide-react";
 
 export default function Chat({
   name, greeting, accent, ask, suggestions = [], initial = [],
-  theme = "auto", radius = "rounded", placeholder = "Ask a question…", onClose,
+  theme = "auto", radius = "rounded", placeholder = "Ask a question…", onClose, link,
 }) {
   const [messages, setMessages] = useState(initial);
   const [draft, setDraft] = useState("");
@@ -55,7 +55,10 @@ export default function Chat({
       {onClose && <button className="icon-button" type="button" title="Close" aria-label="Close" onClick={onClose}><X size={16} /></button>}
     </header>
     <div className="chat-log" ref={log} role="log" aria-label="Conversation">
-      <p className="bubble assistant">{greeting}</p>
+      <div className="message assistant">
+        <p className="bubble assistant">{greeting}</p>
+        {link?.url && <a className="chat-source greet-link" href={link.url} target="_blank" rel="noreferrer">{link.label || "Learn more"}<ExternalLink size={12} /></a>}
+      </div>
       {messages.map((message, index) => <div key={index} className={`message ${message.role}`}>
         <p className={`bubble ${message.role}`}>{message.text}</p>
         {message.url?.startsWith("#") && <a className="chat-source" href={message.url}>{message.heading}<ExternalLink size={12} /></a>}

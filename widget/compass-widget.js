@@ -103,6 +103,8 @@
   const PLACEHOLDER = config.placeholder || "Ask a question";
   const OFFSET = Number.isInteger(config.offset) ? Math.min(64, Math.max(8, config.offset)) : 22;
   const AUTO_OPEN = Number.isInteger(config.auto_open) ? config.auto_open : 0;
+  const LINK_URL = /^https?:\/\//i.test(config.link_url || "") ? config.link_url : "";
+  const LINK_LABEL = LINK_URL ? (config.link_label || "Learn more") : "";
   // Outer radius for the panel and launcher, inner radius for bubbles,
   // inputs and buttons.
   const RADII = { sharp: [4, 3], rounded: [16, 9], round: [24, 18] };
@@ -335,6 +337,7 @@
         text-decoration: none;
       }
       .go:hover { background: color-mix(in srgb, var(--w-accent) 14%, transparent); }
+      .greet-link { margin-bottom: 4px; }
 
       /* ---- starter questions -----------------------------------------
          An empty chat box asks the visitor to guess what it knows. Three real
@@ -398,7 +401,9 @@
       </header>
       <div class="line" aria-hidden="true"></div>
       <div class="body" ${managedId ? 'role="log" aria-live="polite" aria-label="Conversation"' : ""}>
-        <div class="answer muted">${escapeHtml(GREETING)}</div>
+        <div class="answer muted">${escapeHtml(GREETING)}${LINK_URL
+          ? `<br><a class="go greet-link" href="${escapeHtml(LINK_URL)}" target="_blank" rel="noopener noreferrer">${escapeHtml(LINK_LABEL)}&nbsp;&#8599;</a>`
+          : ""}</div>
       </div>
       <div class="chips" ${SUGGESTIONS.length ? "" : 'style="display:none"'}>
         ${SUGGESTIONS.map(s => `<button class="chip" type="button">${escapeHtml(s)}</button>`).join("")}
