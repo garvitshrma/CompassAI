@@ -83,7 +83,7 @@ function DemoWindow() {
 function Screen({ x, y, w, h, seed }) {
   const id = `scr-${seed}`;
   return <g>
-    <rect x={x - 6} y={y - 6} width={w + 12} height={h + 12} rx="14" fill="#E9E3FF" stroke={INK} strokeWidth="2.5" />
+    <rect x={x - 6} y={y - 6} width={w + 12} height={h + 12} rx="14" fill="#ECE7DA" stroke={INK} strokeWidth="2.5" />
     <defs><clipPath id={id}><rect x={x} y={y} width={w} height={h} rx="8" /></clipPath></defs>
     <rect x={x} y={y} width={w} height={h} rx="8" fill="#FFFFFF" stroke={INK} strokeWidth="2" />
     <g clipPath={`url(#${id})`}><g transform={`translate(${x + w / 2} ${y + h / 2})`}><Rosette r={Math.max(w, h) * 0.55} seed={seed} /></g></g>
@@ -95,7 +95,7 @@ function Machines({ flip = false, seed = 1 }) {
     <g fill="none" strokeLinecap="round">
       {["M110 170 C 120 240 200 230 210 300", "M150 120 C 230 120 250 180 300 190", "M120 330 C 160 380 240 370 270 400", "M330 250 C 360 300 330 330 300 360"].map((d, i) => <g key={i}>
         <path d={d} stroke={INK} strokeWidth="13" />
-        <path d={d} stroke={i % 2 ? "#8ED6A8" : "#C9B8FF"} strokeWidth="8" className="cable" style={{ "--i": i }} />
+        <path d={d} stroke={i % 2 ? "#8ED6A8" : "#E4DECF"} strokeWidth="8" className="cable" style={{ "--i": i }} />
       </g>)}
     </g>
     <path d="M90 60 L90 24" stroke={INK} strokeWidth="3" />
@@ -115,7 +115,7 @@ function Machines({ flip = false, seed = 1 }) {
 /* ---- the tangle that untangles ---------------------------------------------- */
 function Tangle() {
   return <svg className="tangle" viewBox="0 0 120 90" aria-hidden="true">
-    <path pathLength="1" d="M10 60 C 20 10, 60 10, 55 45 S 20 80, 40 55 S 90 10, 100 40 S 70 85, 60 60 S 95 30, 112 52" fill="none" stroke="#F5A3C7" strokeWidth="5" strokeLinecap="round" />
+    <path pathLength="1" d="M10 60 C 20 10, 60 10, 55 45 S 20 80, 40 55 S 90 10, 100 40 S 70 85, 60 60 S 95 30, 112 52" fill="none" stroke="#E7B53C" strokeWidth="5" strokeLinecap="round" />
     <path pathLength="1" d="M8 35 C 30 70, 55 75, 62 40 S 95 15, 85 50 S 40 70, 50 35 S 100 70, 114 30" fill="none" stroke="#8ED6A8" strokeWidth="5" strokeLinecap="round" />
     <path pathLength="1" d="M12 48 C 40 40, 50 20, 70 30 S 105 60, 92 70" fill="none" stroke={INK} strokeWidth="3" strokeLinecap="round" />
   </svg>;
@@ -138,7 +138,7 @@ function Garden() {
 /* ---- tabs: one demo per kind of site ---------------------------------------- */
 const kinds = [
   { id: "docs", label: "Docs", color: "#2F6B3A", text: "Developers find the right page of your docs without guessing the search term.", q: "How do I rotate an API key?", a: "Open Settings → API keys, then choose Rotate. The old key keeps working for 24 hours.", take: "API keys" },
-  { id: "store", label: "Online store", color: "#6B4BD8", text: "Shoppers get sizes, delivery times and return rules in one question.", q: "Do you ship to Pune?", a: "Yes. Orders to Pune arrive in 3–5 working days, and delivery is free over ₹999.", take: "Shipping" },
+  { id: "store", label: "Online store", color: "#17160F", text: "Shoppers get sizes, delivery times and return rules in one question.", q: "Do you ship to Pune?", a: "Yes. Orders to Pune arrive in 3–5 working days, and delivery is free over ₹999.", take: "Shipping" },
   { id: "club", label: "Club or college", color: "#2E7F86", text: "Members find events, joining steps and who to contact.", q: "How do I join the club?", a: "Fill in the joining form and come to the Friday meetup at 6 pm in the lab.", take: "Join us" },
   { id: "saas", label: "SaaS", color: "#C8581F", text: "Trial users find features and answers before they open a ticket.", q: "Can I invite my team?", a: "Yes. Go to Team → Invite and add their emails. The free plan includes 3 seats.", take: "Team settings" },
   { id: "portfolio", label: "Portfolio", color: "#3A55C8", text: "Recruiters jump straight to the project or skill they care about.", q: "Has she worked with React?", a: "Yes. Three projects use React, including the course planner app.", take: "Projects" },
@@ -178,7 +178,7 @@ function CardArt({ kind }) {
       <circle cx="54" cy="52" r="30" fill="#9DB4FF" {...s} />
       <circle cx="54" cy="52" r="18" fill="#FFFFFF" {...s} />
       <path d="M76 74 L100 98" {...s} strokeWidth="9" />
-      <path d="M54 40 C 47 40 45 46 45 49 C 45 55 54 62 54 62 C 54 62 63 55 63 49 C 63 46 61 40 54 40Z" fill="#F5A3C7" {...s} strokeWidth="2.4" />
+      <path d="M54 40 C 47 40 45 46 45 49 C 45 55 54 62 54 62 C 54 62 63 55 63 49 C 63 46 61 40 54 40Z" fill="#E7B53C" {...s} strokeWidth="2.4" />
     </g>,
     shield: <g>
       <path d="M60 12 L100 26 C 100 66 84 92 60 106 C 36 92 20 66 20 26Z" fill="#8ED6A8" {...s} />
@@ -186,7 +186,7 @@ function CardArt({ kind }) {
     </g>,
     palette: <g>
       <path d="M60 14 C 28 14 12 38 14 62 C 16 88 40 104 60 100 C 72 98 70 86 64 80 C 58 74 62 64 72 66 C 92 70 106 60 106 46 C 106 26 86 14 60 14Z" fill="#FFFFFF" {...s} />
-      <circle cx="40" cy="40" r="7" fill="#F5A3C7" {...s} strokeWidth="2.4" /><circle cx="62" cy="30" r="7" fill="#FFD166" {...s} strokeWidth="2.4" />
+      <circle cx="40" cy="40" r="7" fill="#E7B53C" {...s} strokeWidth="2.4" /><circle cx="62" cy="30" r="7" fill="#FFD166" {...s} strokeWidth="2.4" />
       <circle cx="84" cy="40" r="7" fill="#73D1D1" {...s} strokeWidth="2.4" /><circle cx="34" cy="64" r="7" fill="#9DB4FF" {...s} strokeWidth="2.4" />
     </g>,
   }[kind];
@@ -244,7 +244,7 @@ export default function Landing() {
 
         <div className="tl-giant" data-reveal>
           <PatternWord text="HERE." id="hero-word" seed={11} fontSize={500} baseline={0.9} />
-          <Ribbon className="r1" color="#6B4BD8">RIGHT PAGE</Ribbon>
+          <Ribbon className="r1" color="#17160F">RIGHT PAGE</Ribbon>
           <Ribbon className="r2" color="#2E7F86">RIGHT SECTION</Ribbon>
           <Ribbon className="r3" color="#C8581F">RIGHT NOW</Ribbon>
           <Mascot className="m1" size={58} />
@@ -309,7 +309,7 @@ export default function Landing() {
         <div className="tl-giant small" data-reveal>
           <span className="blob b1"><Mascot size={54} /></span>
           <span className="blob b2"><Mascot size={48} color="#73D1D1" /></span>
-          <PatternWord text="Start here" id="cta-word" seed={29} width={1400} height={330} fontSize={300} tint="#DCD2FF" />
+          <PatternWord text="Start here" id="cta-word" seed={29} width={1400} height={330} fontSize={300} tint="#E4DECF" />
         </div>
         <p className="tl-final-sub serif" data-reveal>Create your Compass in a minute, or read the code first.</p>
         <div className="tl-ctas center" data-reveal>

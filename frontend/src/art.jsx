@@ -3,8 +3,8 @@
    generated SVG, seeded so it looks the same on every visit. */
 import { useEffect, useMemo, useRef } from "react";
 
-export const INK = "#33247A";
-export const PALETTE = ["#F5A3C7", "#FFD166", "#8ED6A8", "#9DB4FF", "#FF9E6D", "#C9B8FF", "#73D1D1", "#FFFFFF"];
+export const INK = "#17160F";
+export const PALETTE = ["#E7B53C", "#FFD166", "#8ED6A8", "#9DB4FF", "#FF9E6D", "#E4DECF", "#73D1D1", "#FFFFFF"];
 
 export function random(seed) {
   let value = seed % 2147483647 || 1;
@@ -91,7 +91,7 @@ export function ShapeField({ shapes, revealFrom = 0, revealSpread = 1 }) {
 
 /* Giant word filled with the shape pattern. Shapes near the cursor swell; a
    click scatters the shapes around it and lets them drift back. */
-export function PatternWord({ text, id, seed = 7, width = 1400, height = 420, fontSize = 400, baseline = 0.84, tint = "#E7E0FF" }) {
+export function PatternWord({ text, id, seed = 7, width = 1400, height = 420, fontSize = 400, baseline = 0.84, tint = "#ECE7DA" }) {
   const svg = useRef(null);
   const shapes = useShapes({ width, height, cell: 54, seed });
 
@@ -168,7 +168,7 @@ export function Rosette({ r = 60, seed = 3, layers = 7 }) {
 }
 
 /* "Compy": a round compass with feet and a needle antenna. */
-export function Mascot({ size = 64, color = "#C9B8FF", className = "" }) {
+export function Mascot({ size = 64, color = "#E4DECF", className = "" }) {
   return <svg className={`mascot ${className}`} width={size} height={size * 1.25} viewBox="0 0 80 100" aria-hidden="true">
     <g stroke={INK} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
       <path d="M28 86 L24 96 M52 86 L56 96" />
@@ -176,7 +176,7 @@ export function Mascot({ size = 64, color = "#C9B8FF", className = "" }) {
       <path d="M40 2 L46 12 L34 12Z" fill="#FF9E6D" />
       <circle cx="40" cy="54" r="32" fill={color} />
       <circle cx="40" cy="54" r="22" fill="#FFFFFF" />
-      <path d="M40 36 L45 54 L35 54Z" fill="#F5A3C7" strokeWidth="2.4" />
+      <path d="M40 36 L45 54 L35 54Z" fill="#E7B53C" strokeWidth="2.4" />
       <path d="M40 72 L45 54 L35 54Z" fill="#9DB4FF" strokeWidth="2.4" />
       <circle cx="31" cy="50" r="2.6" fill={INK} stroke="none" className="eye" />
       <circle cx="49" cy="50" r="2.6" fill={INK} stroke="none" className="eye" />
@@ -184,7 +184,7 @@ export function Mascot({ size = 64, color = "#C9B8FF", className = "" }) {
   </svg>;
 }
 
-export function Ribbon({ children, color = "#6B4BD8", className = "", style }) {
+export function Ribbon({ children, color = "#17160F", className = "", style }) {
   return <span className={`ribbon ${className}`} style={{ "--rib": color, ...style }}>
     <svg viewBox="0 0 220 40" preserveAspectRatio="none" aria-hidden="true">
       <path d="M0 6 L16 20 L0 34 L28 34 L28 40 L44 34 L176 34 L192 40 L192 34 L220 34 L204 20 L220 6 L192 6 L192 0 L176 6 L44 6 L28 0 L28 6Z" fill="var(--rib)" stroke={INK} strokeWidth="2" strokeLinejoin="round" />
