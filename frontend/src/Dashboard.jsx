@@ -280,7 +280,7 @@ export default function Dashboard() {
 
     <main className={`studio ${showPreview ? "" : "narrow"}`}>
       <header className="studio-head">
-        <div><h1>{tab.label}</h1><p>{tab.summary}</p></div>
+        <div><h1>{tab.label}.</h1><p>{tab.summary}</p></div>
         {workspace && editing && <button className="button primary" type="submit" form="workspace-form" disabled={!dirty || Boolean(pending)}>
           {pending === "save" ? "Saving…" : dirty ? "Save changes" : "Saved"}
         </button>}
