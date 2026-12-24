@@ -47,6 +47,12 @@
  *      data-suggestions  pipe-separated starter questions
  *      data-side         "left" or "right"  (default "right")
  *
+ *  A dashboard widget (data-compass) also reads these from /config, set in
+ *  Compass Studio > Appearance: theme (auto | light | dark), launcher
+ *  (sonar | chat | label), label, radius (sharp | rounded | round),
+ *  placeholder, offset (px from the edge), auto_open (seconds, 0 = never)
+ *  and hide_mobile.
+ *
  *  The host element carries id="compass-bot" so the page can hide or move the
  *  whole widget with one CSS rule without reaching into the shadow root.
  * ======================================================================== */
@@ -74,6 +80,7 @@
     }
   }
   if (!document.body || document.getElementById("compass-bot")) return;
+  if (config.hide_mobile && matchMedia("(max-width: 640px)").matches) return;
   // location.hostname is what makes one script tag work on any site: the
   // server normalises it (strips www, port, case) into a site_id.
   const SITE = d("site", location.hostname);
@@ -89,7 +96,26 @@
     ? config.suggestions.join("|")
     : managedId ? "" : "How do I join?|What projects are there?|Who do I contact?";
   const SUGGESTIONS = d("suggestions", defaultSuggestions)
-    .split("|").map(s => s.trim()).filter(Boolean).slice(0, 3);
+    .split("|").map(s => s.trim()).filter(Boolean).slice(0, 4);
+  const THEME = config.theme || "auto";
+  const LAUNCHER = config.launcher || "sonar";
+  const LABEL = config.label || "Ask us";
+  const PLACEHOLDER = config.placeholder || "Ask a question";
+  const OFFSET = Number.isInteger(config.offset) ? Math.min(64, Math.max(8, config.offset)) : 22;
+  const AUTO_OPEN = Number.isInteger(config.auto_open) ? config.auto_open : 0;
+  // Outer radius for the panel and launcher, inner radius for bubbles,
+  // inputs and buttons.
+  const RADII = { sharp: [4, 3], rounded: [16, 9], round: [24, 18] };
+  const [RADIUS, INNER] = RADII[config.radius] || RADII.rounded;
+  // A fixed theme overrides both the host site's tokens and the colours read
+  // from the page. "auto" keeps the original behaviour.
+  const THEMES = {
+    light: "--w-bg:#ffffff;--w-deep:#f4f5f7;--w-page:#ffffff;--w-fg:#14171c;--w-muted:#5d6672;" +
+           "--w-line:#dde1e6;--w-grid:transparent;--w-accent-2:var(--w-accent);--w-shadow:0 10px 32px #10182833;",
+    dark:  "--w-bg:#15181d;--w-deep:#101317;--w-page:#0b0d10;--w-fg:#f2f4f7;--w-muted:#a1a9b4;" +
+           "--w-line:#2b3139;--w-grid:#ffffff0a;--w-accent-2:color-mix(in srgb, var(--w-accent) 70%, #fff);" +
+           "--w-shadow:0 10px 32px #0009;",
+  };
 
   // ---- mount -------------------------------------------------------------
   const host = document.createElement("div");
@@ -98,8 +124,8 @@
   // page's sticky headers and modals" value. Only the anchored side is set, so
   // a page overriding the position in CSS has nothing to fight.
   host.style.cssText =
-    "position:fixed;z-index:2147483647;bottom:22px;" +
-    (LEFT ? "left:22px;" : "right:22px;");
+    "position:fixed;z-index:2147483647;bottom:" + OFFSET + "px;" +
+    (LEFT ? "left:" : "right:") + OFFSET + "px;";
   if (managedId) {
     host.style.setProperty("--compass-font", siteStyle.fontFamily);
     if (computedBackground !== "rgba(0, 0, 0, 0)") {
@@ -112,6 +138,10 @@
   }
   document.body.appendChild(host);
   const root = host.attachShadow({ mode: "open" });
+
+  const CHAT_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-5.1A8 8 0 1 1 21 12z"/></svg>`;
 
   root.innerHTML = `
     <style>
@@ -135,7 +165,10 @@
         --w-ui:      var(--font-phantom, var(--compass-font, ui-sans-serif, system-ui, sans-serif));
         --w-display: var(--font-zarathustra, var(--font-phantom, Georgia, serif));
         --w-shadow:  var(--shadow-dd, 0 8px 32px #0009);
+        --w-r: ${RADIUS}px;
+        --w-r2: ${INNER}px;
       }
+      ${THEMES[THEME] ? `:host { ${THEMES[THEME]} }` : ""}
 
       /* ================= CLOSED: the sounding disc ===================== */
       .fab {
@@ -155,6 +188,16 @@
       .fab:hover { transform: translateY(-3px); border-color: var(--w-accent); }
       .fab:focus-visible { outline: 2px solid var(--w-accent); outline-offset: 4px; }
       .fab svg { display: block; width: 34px; height: 34px; }
+      .fab.chat { background: var(--w-accent); border-color: transparent; color: var(--w-page); }
+      .fab.chat svg { width: 26px; height: 26px; }
+      .fab.chat:hover { border-color: transparent; }
+      .fab.label {
+        display: inline-flex; gap: 9px; width: auto; height: 48px; padding: 0 18px 0 15px;
+        border-radius: max(var(--w-r), 14px); background: var(--w-accent); border-color: transparent;
+        color: var(--w-page); font: 600 14.5px/1 var(--w-ui); letter-spacing: -.005em;
+      }
+      .fab.label svg { width: 19px; height: 19px; }
+      .fab.label:hover { border-color: transparent; }
 
       /* The ping. ONE ripple, on hover and while thinking — never idle. A
          widget that pulses forever on someone else's page is a distraction
@@ -173,7 +216,7 @@
       .panel {
         display: none; width: 352px; max-width: calc(100vw - 32px);
         border: 1px solid var(--w-line);
-        border-radius: 16px;
+        border-radius: var(--w-r);
         background: var(--w-bg);
         box-shadow: var(--w-shadow);
         overflow: hidden;
@@ -183,7 +226,7 @@
       .panel.open { display: block; }
       .managed .body { height: min(290px, 43dvh); overflow-y: auto; overscroll-behavior: contain; }
       .managed .message { display: grid; margin-bottom: 10px; }
-      .managed .bubble { padding: 9px 12px; border-radius: 12px; margin: 0; white-space: pre-wrap;
+      .managed .bubble { padding: 9px 12px; border-radius: var(--w-r2); margin: 0; white-space: pre-wrap;
         overflow-wrap: anywhere; background: color-mix(in srgb, var(--w-fg) 8%, var(--w-bg)); }
       .managed .visitor .bubble { justify-self: end; max-width: 90%;
         background: color-mix(in srgb, var(--w-accent) 16%, var(--w-bg)); }
@@ -286,7 +329,7 @@
       }
       .go {
         display: inline-block; margin-top: 10px;
-        padding: 7px 12px; border-radius: 8px;
+        padding: 7px 12px; border-radius: var(--w-r2);
         border: 1px solid color-mix(in srgb, var(--w-accent) 55%, transparent);
         color: var(--w-accent-2); font-size: 13.5px; font-weight: 600;
         text-decoration: none;
@@ -318,7 +361,7 @@
       input {
         flex: 1; min-width: 0;
         font-family: var(--w-ui); font-size: 14px;
-        padding: 9px 12px; border-radius: 9px;
+        padding: 9px 12px; border-radius: var(--w-r2);
         color: var(--w-fg);
         background: var(--w-page);
         border: 1px solid var(--w-line);
@@ -329,7 +372,7 @@
       .send {
         display: grid; place-items: center; flex: none;
         width: 38px; height: 38px; padding: 0;
-        border: 0; border-radius: 9px; cursor: pointer;
+        border: 0; border-radius: var(--w-r2); cursor: pointer;
         background: var(--w-accent);
         color: var(--w-page);
         transition: transform .14s, opacity .14s;
@@ -361,7 +404,7 @@
         ${SUGGESTIONS.map(s => `<button class="chip" type="button">${escapeHtml(s)}</button>`).join("")}
       </div>
       <form>
-        <input type="text" placeholder="Ask a question" autocomplete="off" maxlength="500" aria-label="Your question" />
+        <input type="text" placeholder="${escapeHtml(PLACEHOLDER)}" autocomplete="off" maxlength="500" aria-label="Your question" />
         <button class="send" type="submit" aria-label="Send">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -371,6 +414,11 @@
       </form>
     </div>
 
+    ${LAUNCHER === "chat" ? `
+    <button class="fab chat" type="button" aria-label="${escapeHtml(NAME)}">${CHAT_ICON}</button>`
+    : LAUNCHER === "label" ? `
+    <button class="fab label" type="button" aria-label="${escapeHtml(NAME)}">${CHAT_ICON}<span>${escapeHtml(LABEL)}</span></button>`
+    : `
     <button class="fab" type="button" aria-label="${escapeHtml(NAME)}">
       <svg viewBox="0 0 40 40" aria-hidden="true">
         <!-- depth rings: the chart you read a sounding off -->
@@ -385,7 +433,7 @@
         <circle cx="26" cy="15" r="2.8" fill="var(--w-accent-2)"/>
         <circle cx="20" cy="20" r="3.6" fill="var(--w-accent)"/>
       </svg>
-    </button>
+    </button>`}
   `;
 
   const fab = root.querySelector(".fab");
@@ -397,13 +445,21 @@
   const input = root.querySelector("input");
   const sendBtn = root.querySelector(".send");
 
-  function open(on) {
+  const openedKey = "compass_opened:" + endpoint;
+  function open(on, focus = true) {
     panel.classList.toggle("open", on);
-    fab.style.display = on ? "none" : "grid";
+    fab.style.display = on ? "none" : "";
     if (on) {
-      input.focus();
+      if (focus) input.focus();
       if (managedId) scrollConversation();
+      try { sessionStorage.setItem(openedKey, "1"); } catch { /* Optional state. */ }
     }
+  }
+  // Auto-open once per visit, and never steal keyboard focus from the page.
+  let openedBefore = false;
+  try { openedBefore = Boolean(sessionStorage.getItem(openedKey)); } catch { /* Optional state. */ }
+  if (AUTO_OPEN > 0 && !openedBefore) {
+    setTimeout(() => { if (!panel.classList.contains("open")) open(true, false); }, AUTO_OPEN * 1000);
   }
   fab.addEventListener("click", () => open(true));
   root.querySelector(".shut").addEventListener("click", () => { open(false); fab.focus(); });

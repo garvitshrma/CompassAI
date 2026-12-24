@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Compass, ExternalLink, RotateCcw } from "lucide-react";
+import { ArrowUp, Compass, ExternalLink, RotateCcw, X } from "lucide-react";
 
-export default function Chat({ name, greeting, accent, ask, suggestions = [], initial = [] }) {
+export default function Chat({
+  name, greeting, accent, ask, suggestions = [], initial = [],
+  theme = "auto", radius = "rounded", placeholder = "Ask a question…", onClose,
+}) {
   const [messages, setMessages] = useState(initial);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
@@ -41,7 +44,7 @@ export default function Chat({ name, greeting, accent, ask, suggestions = [], in
     }
   }
 
-  return <section className="chat" style={accent ? { "--chat-accent": accent } : undefined} aria-label={name + " chat"}>
+  return <section className={`chat theme-${theme} radius-${radius}`} style={accent ? { "--chat-accent": accent } : undefined} aria-label={name + " chat"}>
     <header className="chat-header">
       <span className="chat-icon"><Compass size={20} /></span>
       <span className="chat-identity"><strong>{name}</strong><small>Website assistant</small></span>
@@ -49,6 +52,7 @@ export default function Chat({ name, greeting, accent, ask, suggestions = [], in
         disabled={pending || !messages.length} onClick={() => { setMessages([]); setDraft(""); input.current?.focus(); }}>
         <RotateCcw size={15} />
       </button>
+      {onClose && <button className="icon-button" type="button" title="Close" aria-label="Close" onClick={onClose}><X size={16} /></button>}
     </header>
     <div className="chat-log" ref={log} role="log" aria-label="Conversation">
       <p className="bubble assistant">{greeting}</p>
@@ -64,7 +68,7 @@ export default function Chat({ name, greeting, accent, ask, suggestions = [], in
       {suggestions.map((question) => <button type="button" key={question} onClick={() => send(question)}>{question}</button>)}
     </div>}
     <form className="chat-form" onSubmit={(event) => { event.preventDefault(); send(draft); }}>
-      <input ref={input} value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Ask a question…" aria-label="Your question" maxLength={500} />
+      <input ref={input} value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={placeholder} aria-label="Your question" maxLength={500} />
       <button type="submit" aria-label="Send question" disabled={pending || !draft.trim()}><ArrowUp size={18} /></button>
     </form>
   </section>;

@@ -16,6 +16,7 @@ from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
 from navigator import chat
+from navigator import style as widget_style
 from navigator import verification
 from navigator.models import VisitorQuestion, Workspace, new_verification_token
 from navigator.public_crawl import crawl, website_parts
@@ -97,7 +98,10 @@ def session(request):
 
 
 def appearance(workspace):
-    return {field: getattr(workspace, field) for field in ("name", "greeting", "accent", "side")}
+    return {
+        **{field: getattr(workspace, field) for field in ("name", "greeting", "accent", "side")},
+        "style": widget_style.merged(workspace.style),
+    }
 
 
 def current_domain(workspace):
@@ -173,6 +177,11 @@ def workspace(request):
             website_parts(fields["website"])
         except ValueError:
             return error("Enter a public HTTP or HTTPS website URL.")
+    if "style" in data:
+        style, problem = widget_style.clean(data["style"])
+        if problem:
+            return error(problem)
+        fields["style"] = style
     Workspace.objects.filter(pk=item.pk).update(**fields)
     item.refresh_from_db()
     return JsonResponse(details(item))
@@ -326,7 +335,10 @@ def widget_config(request, public_id):
         stale = not item.last_seen_at or timezone.now() - item.last_seen_at > timedelta(minutes=10)
         if stale or item.last_seen_origin != origin:
             Workspace.objects.filter(pk=item.pk).update(last_seen_origin=origin[:300], last_seen_at=timezone.now())
-    return JsonResponse({**appearance(item), "suggestions": chat.suggestions(item.knowledge)})
+    config = appearance(item)
+    style = config.pop("style")
+    suggestions = style.pop("suggestions") or chat.suggestions(item.knowledge)
+    return JsonResponse({**config, **style, "suggestions": suggestions})
 
 
 @csrf_exempt

@@ -20,6 +20,10 @@ class Workspace(models.Model):
     side = models.CharField(max_length=5, choices=[("right", "Right"), ("left", "Left")], default="right")
     website = models.URLField(blank=True)
     knowledge = models.TextField(blank=True)
+    # Extra widget options (theme, launcher, corners, placeholder, starter
+    # questions, offset, auto-open, mobile). Validated in navigator/style.py;
+    # missing keys fall back to style.DEFAULTS, so new options need no migration.
+    style = models.JSONField(default=dict, blank=True)
     indexed_website = models.URLField(blank=True)
     sections = models.JSONField(default=list, blank=True)
     crawled_at = models.DateTimeField(null=True, blank=True)

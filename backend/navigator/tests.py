@@ -124,3 +124,41 @@ class OwnerFlow(TestCase):
         Workspace.objects.filter(pk=self.workspace.pk).update(verified_domain="example.com")
         codes = [self.query("https://example.com").status_code for _ in range(22)]
         self.assertIn(429, codes)
+
+
+class WidgetStyle(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user("styler", password="Xk9#mPq2vL")
+        self.client.force_login(self.user)
+        self.workspace = Workspace.objects.create(owner=self.user, knowledge="What are your hours?\nNine to five.")
+        self.base = {"name": "Guide", "greeting": "Hi", "accent": "", "side": "right",
+                     "website": "", "knowledge": self.workspace.knowledge}
+
+    def save(self, style):
+        return self.client.post("/owner/workspace", json.dumps({**self.base, "style": style}),
+                                content_type="application/json")
+
+    def test_defaults_and_knowledge_suggestions(self):
+        config = self.client.get(f"/embed/{self.workspace.public_id}/config").json()
+        self.assertEqual(config["theme"], "auto")
+        self.assertEqual(config["suggestions"], ["What are your hours?"])
+
+    def test_saved_style_reaches_widget(self):
+        response = self.save({"theme": "dark", "launcher": "label", "label": "Need help?",
+                              "suggestions": ["Where is pricing?", "  "], "offset": 30, "auto_open": 5})
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["style"]["suggestions"], ["Where is pricing?"])
+        config = self.client.get(f"/embed/{self.workspace.public_id}/config").json()
+        self.assertEqual((config["theme"], config["label"], config["offset"]), ("dark", "Need help?", 30))
+        self.assertEqual(config["suggestions"], ["Where is pricing?"])
+
+    def test_invalid_style_rejected(self):
+        for bad in ({"theme": "neon"}, {"offset": 500}, {"suggestions": ["x"] * 5},
+                    {"launcher": "label", "label": ""}, {"hide_mobile": "yes"}, {"auto_open": True}):
+            self.assertEqual(self.save(bad).status_code, 400, bad)
+
+    def test_post_without_style_keeps_it(self):
+        self.save({"theme": "light"})
+        self.client.post("/owner/workspace", json.dumps(self.base), content_type="application/json")
+        self.workspace.refresh_from_db()
+        self.assertEqual(self.workspace.style["theme"], "light")
