@@ -401,6 +401,16 @@ def discord_settings(request):
     item, _ = Workspace.objects.get_or_create(owner=request.user)
     if request.method == "POST":
         action = payload(request).get("action")
+        if action == "test":
+            if not discord.configured() or not item.discord_channel_id:
+                return error("Link a Discord channel first.")
+            try:
+                sent = discord.send_test(item)
+            except discord.DiscordError as exc:
+                return error(exc.hint(item.discord_channel_name), 502)
+            except Exception:
+                return error("Compass couldn’t reach Discord. Try again in a moment.", 502)
+            return JsonResponse({"ok": True, "sent": sent})
         if action == "unlink":
             item.discord_guild_id = item.discord_channel_id = item.discord_channel_name = ""
         elif action != "rotate":

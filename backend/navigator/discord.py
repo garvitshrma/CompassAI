@@ -41,12 +41,35 @@ def invite_url():
             f"&scope=bot+applications.commands&permissions={PERMISSIONS}")
 
 
+class DiscordError(Exception):
+    """A refused Discord call, with a hint the site owner can act on."""
+    def __init__(self, status, code, message):
+        self.status, self.code = status, code
+        super().__init__(f"Discord said {status}: {message}")
+
+    def hint(self, channel=""):
+        where = f"#{channel}" if channel else "the linked channel"
+        if self.status == 401:
+            return "Discord rejected the bot token. Copy the current token (Bot → Reset Token) into DISCORD_BOT_TOKEN on Render."
+        if self.code in (50001, 50013) or self.status == 403:
+            return (f"The bot can’t see or post in {where}. In Discord, open the channel’s settings → Permissions, "
+                    "add the Compass bot and allow View Channel, Send Messages and Embed Links.")
+        if self.code == 10003 or self.status == 404:
+            return f"Discord can’t find {where} any more. Run /compass-link again in the channel you want."
+        return str(self)
+
+
 def api(method, path, payload=None):
     response = requests.request(
         method, API + path, json=payload, timeout=8,
         headers={"Authorization": f"Bot {settings.DISCORD_BOT_TOKEN}",
                  "User-Agent": "DiscordBot (https://github.com/garvitshrma/compassai, 1.0)"})
-    response.raise_for_status()
+    if response.status_code >= 400:
+        try:
+            body = response.json()
+        except ValueError:
+            body = {}
+        raise DiscordError(response.status_code, body.get("code"), body.get("message") or response.reason)
     return response.json() if response.content else None
 
 
@@ -110,6 +133,21 @@ def post_question(pk):
         return
     sent = api("POST", f"/channels/{channel}/messages", message(question))
     OpenQuestion.objects.filter(pk=pk).update(discord_message_id=sent["id"])
+
+
+def send_test(workspace):
+    """Post a test message, then any waiting questions that never reached
+    Discord. Raises DiscordError so the dashboard can show what went wrong."""
+    from navigator.models import OpenQuestion
+    api("POST", f"/channels/{workspace.discord_channel_id}/messages", {
+        "content": f"✅ Compass test: unanswered questions from **{clip(site_label(workspace), 200)}** will appear here.",
+        "allowed_mentions": {"parse": []}})
+    unsent = OpenQuestion.objects.filter(workspace=workspace, status=OpenQuestion.OPEN, discord_message_id="")
+    sent = 0
+    for pk in unsent.values_list("pk", flat=True)[:10]:
+        post_question(pk)
+        sent += 1
+    return sent
 
 
 def refresh_question(pk):

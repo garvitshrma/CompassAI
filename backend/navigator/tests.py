@@ -313,3 +313,48 @@ class AskTheTeam(TestCase):
                                     content_type="application/json").json()
         self.assertFalse(unlinked["linked"])
         self.assertNotEqual(unlinked["code"], state["code"])
+
+
+@override_settings(DISCORD_APPLICATION_ID="123", DISCORD_PUBLIC_KEY=PUBLIC_HEX,
+                   DISCORD_BOT_TOKEN="token", DISCORD_SYNC=True)
+class DiscordErrors(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.user = get_user_model().objects.create_user("owner", password="Xk9#mPq2vL")
+        self.workspace = Workspace.objects.create(
+            owner=self.user, website="https://example.com", verified_domain="example.com",
+            discord_guild_id="g1", discord_channel_id="c1", discord_channel_name="team")
+        self.client.force_login(self.user)
+        self.fail_with = discord.DiscordError(403, 50001, "Missing Access")
+
+    def fake_api(self, method, path, payload=None):
+        if self.fail_with:
+            raise self.fail_with
+        return {"id": "m9"}
+
+    def test_test_message_explains_and_resends(self):
+        with mock.patch.object(discord, "api", side_effect=self.fake_api):
+            with mock.patch.object(discord, "dispatch", side_effect=lambda f, *a: None):
+                self.client.post(f"/embed/{self.workspace.public_id}/query",
+                                 json.dumps({"query": "Do you sell pizza?", "visitor": VISITOR}),
+                                 content_type="application/json", headers={"Origin": "https://example.com"})
+            response = self.client.post("/owner/discord", json.dumps({"action": "test"}),
+                                        content_type="application/json")
+            self.assertEqual(response.status_code, 502)
+            self.assertIn("can’t see or post in #team", response.json()["error"])
+            self.fail_with = None
+            response = self.client.post("/owner/discord", json.dumps({"action": "test"}),
+                                        content_type="application/json")
+            self.assertEqual(response.json(), {"ok": True, "sent": 1})
+            self.assertEqual(OpenQuestion.objects.get().discord_message_id, "m9")
+
+    def test_failed_post_is_retried_on_next_ask(self):
+        with mock.patch.object(discord, "api", side_effect=self.fake_api):
+            ask = lambda v: self.client.post(f"/embed/{self.workspace.public_id}/query",
+                                             json.dumps({"query": "Do you sell pizza?", "visitor": v}),
+                                             content_type="application/json", headers={"Origin": "https://example.com"})
+            with self.assertRaises(discord.DiscordError):
+                ask(VISITOR)  # inline in tests; in production the thread logs it
+            self.fail_with = None
+            ask("b" * 32)
+            self.assertEqual(OpenQuestion.objects.get().discord_message_id, "m9")

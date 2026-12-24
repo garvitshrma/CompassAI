@@ -64,7 +64,8 @@ def record(workspace, question, visitor_id):
         _, new_follower = Follower.objects.get_or_create(question=item, visitor_id=visitor_id)
         if not created and new_follower:
             OpenQuestion.objects.filter(pk=item.pk).update(ask_count=F("ask_count") + 1)
-    if created:
+    if created or not item.discord_message_id:
+        # New, or an earlier post failed (say, the bot couldn't see the channel).
         discord.dispatch(discord.post_question, item.pk)
     elif new_follower:
         discord.dispatch(discord.refresh_question, item.pk)
