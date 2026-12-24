@@ -145,6 +145,13 @@ CSRF_TRUSTED_ORIGINS = [
 ]
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
+# ---- Discord ("ask the team") ------------------------------------------------
+# From your app at https://discord.com/developers/applications. Leave them unset
+# and the feature stays off: visitors just see "couldn't find that".
+DISCORD_APPLICATION_ID = os.environ.get("DISCORD_APPLICATION_ID", "")
+DISCORD_PUBLIC_KEY = os.environ.get("DISCORD_PUBLIC_KEY", "")
+DISCORD_BOT_TOKEN = os.environ.get("DISCORD_BOT_TOKEN", "")
+
 
 # ---- templates -------------------------------------------------------------
 # Needed only by DRF's browsable API. APP_DIRS=True lets Django find templates

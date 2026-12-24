@@ -7,6 +7,7 @@ const tabs = [
   { id: "overview", label: "Overview", summary: "How Compass is doing on your site." },
   { id: "knowledge", label: "Knowledge", summary: "What Compass knows and answers from." },
   { id: "appearance", label: "Appearance", summary: "How the widget looks and behaves." },
+  { id: "team", label: "Ask the team", summary: "Questions Compass can’t answer go to your Discord. Your reply goes back to the visitor." },
   { id: "verify", label: "Verify site", summary: "Prove you own the site so the widget can go live." },
   { id: "installation", label: "Install", summary: "Add Compass to your site with one script tag." },
 ];
@@ -63,6 +64,7 @@ export default function Dashboard() {
   const [workspace, setWorkspace] = useState(null);
   const [draft, setDraft] = useState(null);
   const [insights, setInsights] = useState(null);
+  const [team, setTeam] = useState(null);
   const [active, setActive] = useState(() => tabs.some(({ id }) => id === location.hash.slice(1)) ? location.hash.slice(1) : "overview");
   const [pending, setPending] = useState("");
   const [notice, setNotice] = useState(null);
@@ -100,6 +102,21 @@ export default function Dashboard() {
     return () => controller.abort();
   }, [loadInsights]);
 
+  const loadTeam = useCallback(() => request("/owner/discord").then(setTeam).catch(() => {}), []);
+  useEffect(() => { if (active === "team") loadTeam(); }, [active, loadTeam]);
+
+  // Replies sent from Discord are added to Knowledge on the server. Reload when
+  // you come back to this tab, so saving here never overwrites them.
+  const dirtyRef = useRef(false);
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState !== "visible" || dirtyRef.current) return;
+      request("/owner/workspace").then((item) => { setWorkspace(item); setDraft(fields(item)); }).catch(() => {});
+    };
+    document.addEventListener("visibilitychange", refresh);
+    return () => document.removeEventListener("visibilitychange", refresh);
+  }, []);
+
   useEffect(() => {
     const follow = () => {
       const id = location.hash.slice(1);
@@ -118,6 +135,7 @@ export default function Dashboard() {
   const tab = tabs.find(({ id }) => id === active);
   const saved = workspace && fields(workspace);
   const dirty = Boolean(saved && JSON.stringify(saved) !== JSON.stringify(draft));
+  dirtyRef.current = dirty;
   const currentIndex = workspace?.website === draft?.website && workspace?.crawled_at;
   const ownerEntries = workspace?.knowledge.split(/\n\s*\n/).filter((entry) => entry.trim()) || [];
   const style = draft?.style || STYLE_DEFAULTS;
@@ -242,6 +260,12 @@ export default function Dashboard() {
   function rotate() {
     if (!confirm("Create a new verification token? Your site will be unverified until you publish the new one.")) return;
     run("rotate", () => request("/owner/verification/rotate", {}), "New token created.");
+  }
+
+  function teamAction(action) {
+    if (action === "unlink" && !confirm("Stop sending unanswered questions to Discord?")) return;
+    run("team", async () => { setTeam(await request("/owner/discord", { action })); },
+      action === "unlink" ? "Discord unlinked." : "New code created.");
   }
 
   function refreshStatus() {
@@ -449,6 +473,35 @@ export default function Dashboard() {
               </>}
             </fieldset>
           </form>}
+
+          {active === "team" && (!team ? <p className="muted" role="status">Loading…</p>
+            : !team.configured ? <Section title="Discord isn’t set up on this server"
+              hint="Add DISCORD_APPLICATION_ID, DISCORD_PUBLIC_KEY and DISCORD_BOT_TOKEN to the backend’s environment, then run manage.py discord_setup. See DEPLOY.md." />
+            : team.linked ? <>
+              <Section title={team.channel ? `#${team.channel}` : "Discord channel"}
+                hint="When Compass can’t answer, the question appears there. Press Answer, and everyone who asked gets your reply in the widget. Compass also adds it to Knowledge, so it can answer by itself next time."
+                aside={<span className="badge ok">Connected</span>} />
+              <div className="stats">
+                <div><strong>{team.open}</strong><span>Waiting for the team</span></div>
+                <div><strong>{team.answered}</strong><span>Answered from Discord</span></div>
+              </div>
+              <div className="actions">
+                <button type="button" className="button secondary" onClick={loadTeam} disabled={Boolean(pending)}>Refresh</button>
+                <button type="button" className="link-button muted" onClick={() => teamAction("unlink")} disabled={Boolean(pending)}>Unlink Discord</button>
+              </div>
+            </>
+            : <Section title="Connect Discord" hint="Two steps. Only people who can see the channel can answer.">
+              <ol className="steps">
+                <li><b>Add the Compass bot to your server.</b>
+                  <div className="actions"><a className="button secondary" href={team.invite_url} target="_blank" rel="noreferrer">Add to Discord</a></div></li>
+                <li><b>In the channel where your team should see questions, run:</b>
+                  <Snippet label="Discord" value={`/compass-link code:${team.code}`} id="link" copied={copied} onCopy={copy} /></li>
+              </ol>
+              <div className="actions">
+                <button type="button" className="button primary" onClick={loadTeam} disabled={Boolean(pending)}>I’ve done it</button>
+                <button type="button" className="link-button muted" onClick={() => teamAction("rotate")} disabled={Boolean(pending)}>New code</button>
+              </div>
+            </Section>)}
 
           {active === "verify" && (!verification.domain
             ? <Section title="Add your website first" hint="Compass verifies the domain of the website you save.">

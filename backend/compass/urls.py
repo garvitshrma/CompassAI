@@ -22,6 +22,7 @@ the wrong method gets an automatic 405 Method Not Allowed.
 """
 
 from django.urls import include, path
+from navigator import discord
 from navigator import owner_views as owner
 
 urlpatterns = [
@@ -36,8 +37,11 @@ urlpatterns = [
     path("owner/verify", owner.verify_website),
     path("owner/verification/rotate", owner.rotate_token),
     path("owner/insights", owner.insights),
+    path("owner/discord", owner.discord_settings),
+    path("discord/interactions", discord.interactions),
     path("embed/<uuid:public_id>/config", owner.widget_config),
     path("embed/<uuid:public_id>/query", owner.widget_query),
+    path("embed/<uuid:public_id>/inbox", owner.widget_inbox),
     # Everything lives at the root, with no prefix, because the widget already
     # deployed on live customer sites calls https://<host>/query directly. A
     # prefix like /api/ would be tidier but would break every embedded widget in

@@ -11,6 +11,13 @@ def new_verification_token():
     return secrets.token_hex(16)
 
 
+def new_link_code():
+    """Short one-time code typed in Discord to link a channel. Not guessable in
+    practice (32^8 values), rotated after every successful link."""
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    return "".join(secrets.choice(alphabet) for _ in range(8))
+
+
 class Workspace(models.Model):
     owner = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
@@ -41,6 +48,14 @@ class Workspace(models.Model):
     last_seen_origin = models.CharField(max_length=300, blank=True)
     last_seen_at = models.DateTimeField(null=True, blank=True)
 
+    # ---- Discord: where unanswered questions go --------------------------
+    # The owner adds the Compass bot to their server and runs
+    # /compass-link <code> in a channel; that channel is stored here.
+    discord_link_code = models.CharField(max_length=16, default=new_link_code)
+    discord_guild_id = models.CharField(max_length=32, blank=True)
+    discord_channel_id = models.CharField(max_length=32, blank=True)
+    discord_channel_name = models.CharField(max_length=100, blank=True)
+
 
 class VisitorQuestion(models.Model):
     """One question asked through the widget. Kept so owners can see what
@@ -66,3 +81,37 @@ class SiteFile(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["site_id", "name"], name="unique_site_file")]
+
+
+class OpenQuestion(models.Model):
+    """A question Compass could not answer, waiting for the site's team.
+
+    Visitors who asked the same thing (same normalized text) share one row, so
+    the team answers once and everybody who asked gets the reply."""
+    OPEN, ANSWERED, DISMISSED = "open", "answered", "dismissed"
+    workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE, related_name="open_questions")
+    question = models.CharField(max_length=500)
+    normalized = models.CharField(max_length=500, db_index=True)
+    status = models.CharField(max_length=10, default=OPEN,
+                              choices=[(OPEN, "Open"), (ANSWERED, "Answered"), (DISMISSED, "Dismissed")])
+    ask_count = models.PositiveIntegerField(default=1)
+    answer = models.TextField(blank=True)
+    answered_by = models.CharField(max_length=100, blank=True)
+    discord_message_id = models.CharField(max_length=32, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    answered_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+class Follower(models.Model):
+    """One visitor waiting for an OpenQuestion. `visitor_id` is a random id the
+    widget keeps in the visitor's browser: no name, email or IP is stored."""
+    question = models.ForeignKey(OpenQuestion, on_delete=models.CASCADE, related_name="followers")
+    visitor_id = models.CharField(max_length=64, db_index=True)
+    delivered = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["question", "visitor_id"], name="unique_follower")]

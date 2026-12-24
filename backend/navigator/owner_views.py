@@ -16,9 +16,11 @@ from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
 from navigator import chat
+from navigator import discord
+from navigator import followup
 from navigator import style as widget_style
 from navigator import verification
-from navigator.models import VisitorQuestion, Workspace, new_verification_token
+from navigator.models import OpenQuestion, VisitorQuestion, Workspace, new_link_code, new_verification_token
 from navigator.public_crawl import crawl, website_parts
 from navigator.state import get_site_lock
 
@@ -30,7 +32,11 @@ if not (ASSETS / "index.html").is_file():
 
 
 def asset(path):
-    return FileResponse(path.open("rb"))
+    response = FileResponse(path.open("rb"))
+    if path.suffix == ".js":
+        # Declare UTF-8 so quotes like ’ survive on pages that don't set a charset.
+        response["Content-Type"] = "text/javascript; charset=utf-8"
+    return response
 
 
 @require_GET
@@ -364,4 +370,51 @@ def widget_query(request, public_id):
     result = chat.answer(item, question.strip(), [turn.strip() for turn in history if turn.strip()])
     VisitorQuestion.objects.create(workspace=item, question=question.strip()[:500],
                                    found=bool(result.get("found")), preview=preview)
+    if not result.get("found") and followup.record(item, question, data.get("visitor")):
+        result["followup"] = True
     return JsonResponse(result)
+
+
+@require_GET
+@never_cache
+def widget_inbox(request, public_id):
+    """Team replies waiting for one visitor of this widget."""
+    item = Workspace.objects.filter(public_id=public_id).first()
+    if not item:
+        return error("This Compass could not be found.", 404)
+    allowed, _ = origin_access(request, item)
+    if not allowed:
+        return denied(item)
+    visitor = request.GET.get("visitor", "")
+    if not followup.valid_visitor(visitor):
+        return JsonResponse({"items": [], "pending": False})
+    if throttled(request, item, limit=30):
+        return error("Too many requests. Try again in a minute.", 429)
+    return JsonResponse(followup.inbox(item, visitor))
+
+
+@require_http_methods(["GET", "POST"])
+@never_cache
+def discord_settings(request):
+    if not request.user.is_authenticated:
+        return error("Sign in to connect Discord.", 401)
+    item, _ = Workspace.objects.get_or_create(owner=request.user)
+    if request.method == "POST":
+        action = payload(request).get("action")
+        if action == "unlink":
+            item.discord_guild_id = item.discord_channel_id = item.discord_channel_name = ""
+        elif action != "rotate":
+            return error("Unknown action.")
+        item.discord_link_code = new_link_code()
+        item.save(update_fields=["discord_guild_id", "discord_channel_id", "discord_channel_name",
+                                 "discord_link_code"])
+    questions = item.open_questions
+    return JsonResponse({
+        "configured": discord.configured(),
+        "invite_url": discord.invite_url() if discord.configured() else "",
+        "code": item.discord_link_code,
+        "linked": bool(item.discord_channel_id),
+        "channel": item.discord_channel_name,
+        "open": questions.filter(status=OpenQuestion.OPEN).count(),
+        "answered": questions.filter(status=OpenQuestion.ANSWERED).count(),
+    })

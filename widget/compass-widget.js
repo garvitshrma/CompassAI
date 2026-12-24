@@ -224,6 +224,8 @@
     .msg.fresh { animation: rise .32s cubic-bezier(.2,.8,.2,1); }
     @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
     .meta { margin: 6px 4px 10px; font-size: 12.5px; color: var(--w-muted); }
+    .team .bubble { box-shadow: inset 0 0 0 1.5px var(--w-accent); }
+    .bubble .re { display: block; margin-bottom: 6px; padding-left: 9px; border-left: 2px solid var(--w-accent); font-size: 12.5px; color: var(--w-muted); white-space: normal; }
     .take { display: inline-flex; align-items: center; gap: 8px; margin-top: 6px; max-width: 100%; padding: 10px 14px; border-radius: var(--w-r2);
       background: var(--w-card); color: var(--w-fg); text-decoration: none; font-weight: 600; font-size: 13.5px;
       box-shadow: 0 0 0 1px var(--w-line-strong); transition: box-shadow .15s ease, transform .15s ease; }
@@ -447,6 +449,48 @@
       try { sessionStorage.setItem(storageKey, JSON.stringify(turns)); } catch { /* Optional. */ }
     }
 
+    // ---- "ask the team" ---------------------------------------------------
+    // A random id kept in this browser lets the team's reply (sent from Discord)
+    // find its way back to the visitor who asked. Nothing else identifies them.
+    let visitor = "";
+    try {
+      visitor = localStorage.getItem("compass_visitor") || "";
+      if (!/^[a-f0-9]{32}$/.test(visitor)) {
+        visitor = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+        localStorage.setItem("compass_visitor", visitor);
+      }
+    } catch { visitor = ""; }
+    const waitingKey = `compass_waiting:${endpoint}`;
+    const isWaiting = () => { try { return localStorage.getItem(waitingKey) === "1"; } catch { return false; } };
+    const setWaiting = (on) => { try { on ? localStorage.setItem(waitingKey, "1") : localStorage.removeItem(waitingKey); } catch { /* Optional. */ } };
+    let polling = false;
+
+    async function collectReplies() {
+      if (!managed || !visitor || polling || !isWaiting()) return;
+      polling = true;
+      try {
+        const response = await fetch(`${endpoint}/inbox?visitor=${visitor}`, { credentials: "omit", signal: AbortSignal.timeout?.(8000) });
+        if (response.ok) {
+          const data = await response.json();
+          const items = Array.isArray(data.items) ? data.items : [];
+          for (const item of items) {
+            const turn = { role: "team", re: String(item.question || ""), text: String(item.answer || ""), at: Date.parse(item.at) || Date.now() };
+            turns.push(turn);
+            log.append(bubble(turn, true));
+          }
+          if (items.length) {
+            save();
+            log.scrollTop = log.scrollHeight;
+            chips.replaceChildren();
+            if (current === "inbox") renderInbox();
+            if (!shell.classList.contains("open")) shell.classList.add("unread");
+          }
+          setWaiting(Boolean(data.pending));
+        }
+      } catch { /* Try again on the next tick. */ }
+      polling = false;
+    }
+
     function show(name) {
       current = name;
       for (const view of views) view.setAttribute("aria-hidden", String(view.dataset.view !== name));
@@ -469,6 +513,7 @@
       launcher.setAttribute("aria-label", `${on ? "Close" : "Open"} ${NAME}`);
       onState?.({ open: on, view: current });
       if (on) {
+        collectReplies();
         try { sessionStorage.setItem(openedKey, "1"); } catch { /* Optional. */ }
         if (focus && current === "chat") setTimeout(() => input.focus({ preventScroll: true }), 220);
       }
@@ -477,10 +522,16 @@
     // ---- rendering --------------------------------------------------------
     function bubble(turn, fresh) {
       const row = document.createElement("div");
-      row.className = `msg${turn.role === "user" ? " me" : ""}${fresh ? " fresh" : ""}`;
+      row.className = `msg${turn.role === "user" ? " me" : ""}${turn.role === "team" ? " team" : ""}${fresh ? " fresh" : ""}`;
       const text = document.createElement("div");
       text.className = "bubble";
-      text.textContent = turn.text;
+      if (turn.re) {
+        const quote = document.createElement("span");
+        quote.className = "re";
+        quote.textContent = `You asked: “${turn.re}”`;
+        text.append(quote);
+      }
+      text.append(document.createTextNode(turn.text));
       row.append(text);
       if (turn.role !== "user") {
         if (typeof turn.url === "string" && /^https?:\/\//i.test(turn.url)) row.append(takeLink(turn));
@@ -495,10 +546,14 @@
         }
         const meta = document.createElement("div");
         meta.className = "meta";
-        meta.textContent = `${NAME} · ${ago(turn.at)}`;
+        meta.textContent = metaLabel(turn);
         row.append(meta);
       }
       return row;
+    }
+
+    function metaLabel(turn) {
+      return `${turn.role === "team" ? "Reply from the team" : NAME} · ${ago(turn.at)}`;
     }
 
     function takeLink(turn) {
@@ -578,13 +633,17 @@
           method: "POST",
           credentials: "omit",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(managed ? { query: question, history } : { query: question, site_id: options.site }),
+          body: JSON.stringify(managed ? { query: question, history, visitor } : { query: question, site_id: options.site }),
           signal: AbortSignal.timeout?.(25000),
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw Object.assign(new Error(data.error || data.detail || ""), { fromServer: Boolean(data.error || data.detail) });
         reply = { role: "assistant", text: data.found ? data.explanation : (data.reason || "I couldn’t find that on this site."),
           url: data.found ? data.url : null, heading: data.heading, selector: data.selector, at: Date.now() };
+        if (!data.found && data.followup) {
+          reply.text = "I couldn’t find that on this site, so I’ve passed your question to the team. Their reply will show up right here in this chat.";
+          setWaiting(true);
+        }
       } catch (failure) {
         reply = { role: "assistant", text: failure.fromServer ? failure.message : "Compass couldn’t connect. Please try again.", at: Date.now(), failed: true };
         input.value = question;
@@ -642,8 +701,17 @@
       if (!shell.classList.contains("open")) return;
       root.querySelectorAll(".msg:not(.me) .meta").forEach((meta, index) => {
         const turn = index === 0 ? { at: turns[0]?.at } : turns.filter((t) => t.role !== "user")[index - 1];
-        if (turn) meta.textContent = `${NAME} · ${ago(turn.at)}`;
+        if (turn) meta.textContent = metaLabel(turn);
       });
+    }, 30000);
+
+    // Team replies: check every 30 s while the panel is open, every 3 min
+    // otherwise, and only while a question is still waiting for the team.
+    let replyTicks = 0;
+    collectReplies();
+    const replyTimer = setInterval(() => {
+      replyTicks += 1;
+      if (shell.classList.contains("open") || replyTicks % 6 === 0) collectReplies();
     }, 30000);
 
     let openedBefore = false;
@@ -667,7 +735,7 @@
     return {
       open: () => setOpen(true),
       close: () => setOpen(false),
-      destroy() { clearInterval(ticker); clearTimeout(autoTimer); host.remove(); },
+      destroy() { clearInterval(ticker); clearInterval(replyTimer); clearTimeout(autoTimer); host.remove(); },
     };
   }
 

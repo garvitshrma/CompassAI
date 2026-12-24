@@ -78,6 +78,14 @@ services:
       # 512MB instance. "off" = lexical search + LLM, about 80MB in total.
       - key: COMPASS_EMBEDDINGS
         value: "off"
+      # "Ask the team" on Discord (optional). From your app at
+      # https://discord.com/developers/applications; see DEPLOY.md step 5.
+      - key: DISCORD_APPLICATION_ID
+        sync: false
+      - key: DISCORD_PUBLIC_KEY
+        sync: false
+      - key: DISCORD_BOT_TOKEN
+        sync: false
 
       # ---- required by Django ------------------------------------------
       # Django will not start without a SECRET_KEY. generateValue makes Render

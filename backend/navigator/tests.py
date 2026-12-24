@@ -170,3 +170,146 @@ class WidgetStyle(TestCase):
         self.client.post("/owner/workspace", json.dumps(self.base), content_type="application/json")
         self.workspace.refresh_from_db()
         self.assertEqual(self.workspace.style["theme"], "light")
+
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from django.test import override_settings
+
+from navigator import discord
+from navigator.models import Follower, OpenQuestion
+
+SIGNING_KEY = Ed25519PrivateKey.generate()
+PUBLIC_HEX = SIGNING_KEY.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
+VISITOR = "a" * 32
+
+
+@override_settings(DISCORD_APPLICATION_ID="123", DISCORD_PUBLIC_KEY=PUBLIC_HEX,
+                   DISCORD_BOT_TOKEN="token", DISCORD_SYNC=True)
+class AskTheTeam(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.user = get_user_model().objects.create_user("owner", password="Xk9#mPq2vL")
+        self.workspace = Workspace.objects.create(
+            owner=self.user, website="https://example.com", verified_domain="example.com",
+            knowledge="What are your hours?\nNine to five.",
+            discord_guild_id="g1", discord_channel_id="c1", discord_channel_name="questions")
+        self.calls = []
+        patcher = mock.patch.object(discord, "api", side_effect=self.fake_api)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def fake_api(self, method, path, payload=None):
+        self.calls.append((method, path, payload))
+        return {"id": "m1"}
+
+    def ask(self, question, visitor=VISITOR):
+        return self.client.post(f"/embed/{self.workspace.public_id}/query",
+                                json.dumps({"query": question, "visitor": visitor}),
+                                content_type="application/json", headers={"Origin": "https://example.com"})
+
+    def interact(self, body):
+        raw = json.dumps(body).encode()
+        timestamp = "1700000000"
+        signature = SIGNING_KEY.sign(timestamp.encode() + raw).hex()
+        return self.client.post("/discord/interactions", raw, content_type="application/json",
+                                headers={"X-Signature-Ed25519": signature, "X-Signature-Timestamp": timestamp})
+
+    def inbox(self, visitor=VISITOR):
+        return self.client.get(f"/embed/{self.workspace.public_id}/inbox", {"visitor": visitor},
+                               headers={"Origin": "https://example.com"}).json()
+
+    def test_unanswered_question_goes_to_discord_once(self):
+        response = self.ask("Do you sell pizza?")
+        self.assertFalse(response.json()["found"])
+        self.assertTrue(response.json()["followup"])
+        self.assertEqual(self.calls[0][:2], ("POST", "/channels/c1/messages"))
+        question = OpenQuestion.objects.get()
+        self.assertEqual(question.discord_message_id, "m1")
+        # Same question from another visitor: one row, count updated, message edited.
+        self.ask("do you sell PIZZA", visitor="b" * 32)
+        question.refresh_from_db()
+        self.assertEqual(question.ask_count, 2)
+        self.assertEqual(self.calls[-1][:2], ("PATCH", "/channels/c1/messages/m1"))
+        self.assertEqual(OpenQuestion.objects.count(), 1)
+
+    def test_answered_questions_and_unlinked_sites_are_not_sent(self):
+        self.assertNotIn("followup", self.ask("What are your hours?").json())
+        Workspace.objects.filter(pk=self.workspace.pk).update(discord_channel_id="")
+        self.assertNotIn("followup", self.ask("Do you sell pizza?").json())
+        self.assertNotIn("followup", self.ask("Do you deliver?", visitor="not-a-valid-id").json())
+        self.assertEqual(self.calls, [])
+
+    def test_visitor_flood_is_capped(self):
+        flags = [self.ask(f"Do you sell item number {n}?").json().get("followup") for n in range(8)]
+        self.assertEqual(flags.count(True), 5)
+
+    def test_bad_signature_rejected(self):
+        response = self.client.post("/discord/interactions", b'{"type":1}', content_type="application/json",
+                                    headers={"X-Signature-Ed25519": "00" * 64, "X-Signature-Timestamp": "1"})
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(self.interact({"type": 1}).json(), {"type": 1})
+
+    def test_link_channel_with_code(self):
+        other = Workspace.objects.create(owner=get_user_model().objects.create_user("o2", password="Xk9#mPq2vL"))
+        code = other.discord_link_code
+        self.assertNotEqual(code, self.workspace.discord_link_code)
+        response = self.interact({"type": 2, "guild_id": "g9", "channel_id": "c9", "channel": {"name": "help"},
+                                  "data": {"name": "compass-link", "options": [{"name": "code", "value": code.lower()}]}})
+        self.assertIn("linked", response.json()["data"]["content"])
+        other.refresh_from_db()
+        self.assertEqual((other.discord_guild_id, other.discord_channel_id, other.discord_channel_name),
+                         ("g9", "c9", "help"))
+        self.assertNotEqual(other.discord_link_code, code)  # one-time code
+        again = self.interact({"type": 2, "guild_id": "g9", "channel_id": "c9",
+                               "data": {"name": "compass-link", "options": [{"name": "code", "value": code}]}})
+        self.assertIn("isn’t valid", again.json()["data"]["content"])
+
+    def test_answer_flow_reaches_visitor_and_knowledge(self):
+        self.ask("Do you sell pizza?")
+        question = OpenQuestion.objects.get()
+        self.assertEqual(self.inbox(), {"items": [], "pending": True})
+        modal = self.interact({"type": 3, "guild_id": "g1", "data": {"custom_id": f"compass:answer:{question.pk}"}})
+        self.assertEqual(modal.json()["type"], 9)
+        done = self.interact({"type": 5, "guild_id": "g1", "member": {"user": {"username": "garvit"}},
+                              "data": {"custom_id": f"compass:reply:{question.pk}", "components": [
+                                  {"type": 1, "components": [{"custom_id": "answer", "value": "Yes!\n\nOn Fridays."}]}]}})
+        body = done.json()
+        self.assertEqual(body["type"], 7)
+        self.assertEqual(body["data"]["components"], [])
+        self.assertIn("garvit", body["data"]["embeds"][0]["footer"]["text"])
+        waiting = self.inbox()
+        self.assertEqual(waiting["items"][0]["answer"], "Yes!\n\nOn Fridays.")
+        self.assertEqual(self.inbox()["items"], [])  # delivered once
+        self.workspace.refresh_from_db()
+        self.assertTrue(self.workspace.knowledge.endswith("Do you sell pizza?\nYes!\nOn Fridays."))
+        # Compass now answers it by itself.
+        self.assertTrue(self.ask("Do you sell pizza?").json()["found"])
+
+    def test_other_server_cannot_answer(self):
+        self.ask("Do you sell pizza?")
+        question = OpenQuestion.objects.get()
+        response = self.interact({"type": 3, "guild_id": "intruder",
+                                  "data": {"custom_id": f"compass:dismiss:{question.pk}"}})
+        self.assertIn("isn’t linked", response.json()["data"]["content"])
+        question.refresh_from_db()
+        self.assertEqual(question.status, OpenQuestion.OPEN)
+
+    def test_dismiss(self):
+        self.ask("Do you sell pizza?")
+        question = OpenQuestion.objects.get()
+        self.interact({"type": 3, "guild_id": "g1", "member": {"user": {"global_name": "Garvit"}},
+                       "data": {"custom_id": f"compass:dismiss:{question.pk}"}})
+        question.refresh_from_db()
+        self.assertEqual(question.status, OpenQuestion.DISMISSED)
+        self.assertEqual(self.inbox(), {"items": [], "pending": False})
+
+    def test_owner_settings(self):
+        self.client.force_login(self.user)
+        state = self.client.get("/owner/discord").json()
+        self.assertTrue(state["linked"])
+        self.assertIn("client_id=123", state["invite_url"])
+        unlinked = self.client.post("/owner/discord", json.dumps({"action": "unlink"}),
+                                    content_type="application/json").json()
+        self.assertFalse(unlinked["linked"])
+        self.assertNotEqual(unlinked["code"], state["code"])

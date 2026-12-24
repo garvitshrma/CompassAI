@@ -464,3 +464,9 @@ fieldset { padding: 0; margin: 0; border: 0; min-inline-size: 0; }
   .trail-draw, .scribble path { stroke-dashoffset: 0 !important; }
 }
 @media (max-width: 740px) { .hint, .stack-hint { display: none; } .ticker-group span { font-size: .95rem; } }
+
+/* Ask the team: numbered setup steps */
+.steps { margin: 4px 0 0; padding-left: 1.3em; display: grid; gap: 18px; font-size: .92rem; }
+.steps li::marker { font-weight: 700; }
+.steps li > b { display: block; margin-bottom: 8px; font-weight: 600; }
+.steps .actions { margin-top: 0; }
