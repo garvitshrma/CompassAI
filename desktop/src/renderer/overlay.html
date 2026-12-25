@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'">
+  <link rel="stylesheet" href="overlay.css">
+  <title>Compass Buddy overlay</title>
+</head>
+<body>
+  <!-- One transparent, click-through window per display. -->
+  <div id="buddy" class="hidden" aria-hidden="true">
+    <div id="pointer">
+      <svg viewBox="0 0 16 16" width="16" height="16"><polygon points="8,0.5 14.5,15.5 8,11.5 1.5,15.5"/></svg>
+    </div>
+    <div id="wave"><i></i><i></i><i></i><i></i><i></i></div>
+    <div id="spinner"></div>
+  </div>
+  <div id="bubble" class="hidden"></div>
+  <script src="overlay.js"></script>
+</body>
+</html>

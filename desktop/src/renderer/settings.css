@@ -1,0 +1,29 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f6f3eb; --card: #fffdf8; --ink: #17160f; --muted: #6b6a60; --line: #e3ded2; --blue: #3380ff;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #15140f; --card: #1e1d17; --ink: #f2efe6; --muted: #a6a398; --line: #34322a; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 22px 24px; background: var(--bg); color: var(--ink); font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+header { display: flex; gap: 12px; align-items: center; margin-bottom: 18px; }
+h1 { margin: 0; font-size: 18px; }
+header p { margin: 0; color: var(--muted); }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+h2 { margin: 0 0 2px; font-size: 14px; }
+.hint { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+label { display: grid; gap: 4px; margin: 10px 0 0; font-weight: 600; font-size: 13px; }
+label.row { display: flex; gap: 8px; align-items: center; font-weight: 400; }
+input:not([type=checkbox]), select, textarea { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; font-weight: 400; }
+input:focus, select:focus, button:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.inline { display: flex; gap: 8px; }
+details { margin-top: 10px; color: var(--muted); }
+summary { cursor: pointer; font-size: 13px; }
+button { padding: 7px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
+button.primary { background: var(--ink); color: var(--card); border-color: var(--ink); font-weight: 600; }
+button.link { padding: 0; margin-top: 6px; border: 0; background: none; color: var(--blue); text-decoration: underline; font-size: 13px; }
+footer { display: flex; gap: 8px; align-items: center; position: sticky; bottom: 0; padding-top: 6px; background: var(--bg); }
+#status { flex: 1; margin: 0; font-size: 13px; color: var(--muted); }
+#status.error { color: #d64545; }
+#status.ok { color: #2f8f4e; }

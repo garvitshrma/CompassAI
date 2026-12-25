@@ -1,0 +1,60 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'">
+  <link rel="stylesheet" href="settings.css">
+  <link rel="stylesheet" href="journal.css">
+  <title>Compass Journal</title>
+</head>
+<body>
+  <!-- First run: choose a password -->
+  <main id="create" class="gate" hidden>
+    <img src="../../assets/icon-32.png" alt="" width="36" height="36">
+    <h1>Set up your journal</h1>
+    <p>Compass Buddy will note what you work on and what you tell it, encrypted on this PC.
+      Only this password opens it.</p>
+    <form id="create-form">
+      <label>Password <input type="password" id="new-password" autocomplete="new-password" minlength="8" required></label>
+      <label>Type it again <input type="password" id="new-password-again" autocomplete="new-password" minlength="8" required></label>
+      <label class="row"><input type="checkbox" id="understand" required> I understand that if I forget this password, nobody can open my journal, not even me.</label>
+      <p class="error" id="create-error" role="alert"></p>
+      <button type="submit" class="primary">Create journal</button>
+    </form>
+  </main>
+
+  <!-- Locked -->
+  <main id="locked" class="gate" hidden>
+    <img src="../../assets/icon-32.png" alt="" width="36" height="36">
+    <h1>Journal locked</h1>
+    <p id="locked-status"></p>
+    <form id="unlock-form">
+      <label>Password <input type="password" id="password" autocomplete="current-password" required autofocus></label>
+      <p class="error" id="unlock-error" role="alert"></p>
+      <button type="submit" class="primary">Unlock</button>
+    </form>
+  </main>
+
+  <!-- Unlocked -->
+  <div id="open" hidden>
+    <aside>
+      <div class="aside-head">
+        <h1>Journal</h1>
+        <button type="button" id="lock" title="Lock the journal">Lock</button>
+      </div>
+      <p class="muted" id="recording"></p>
+      <ul id="days"></ul>
+    </aside>
+    <section id="page">
+      <div class="toolbar">
+        <h2 id="day-title"></h2>
+        <button type="button" id="summarize">Write summary</button>
+        <button type="button" id="export">Export .md</button>
+      </div>
+      <p class="muted" id="page-status" role="status"></p>
+      <article id="day"></article>
+    </section>
+  </div>
+  <script src="journal.js"></script>
+</body>
+</html>

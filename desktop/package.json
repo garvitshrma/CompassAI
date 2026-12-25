@@ -1,0 +1,39 @@
+{
+  "name": "compass-buddy",
+  "version": "0.1.0",
+  "description": "Compass Buddy: hold Ctrl+Alt, ask out loud, and a cursor flies to what you need on screen. A Windows port of Clicky (MIT, by Farza).",
+  "main": "src/main/main.js",
+  "author": "Garvit Sharma",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"test/*.test.js\"",
+    "dist": "electron-builder --win nsis"
+  },
+  "dependencies": {
+    "koffi": "^3.5.1",
+    "uiohook-napi": "^1.5.5"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "in.openlake.compass.buddy",
+    "productName": "Compass Buddy",
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "LICENSE-CLICKY",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    }
+  }
+}

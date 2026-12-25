@@ -1,0 +1,92 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'">
+  <link rel="stylesheet" href="settings.css">
+  <title>Compass Buddy settings</title>
+</head>
+<body>
+  <header>
+    <img src="../../assets/icon-32.png" alt="" width="28" height="28">
+    <div>
+      <h1>Compass Buddy</h1>
+      <p id="shortcut-hint">Hold Ctrl + Alt, ask out loud, let go.</p>
+    </div>
+  </header>
+
+  <form id="form">
+    <section>
+      <h2>AI model</h2>
+      <p class="hint">Sees your screen and answers. It needs to understand images.</p>
+      <label>Provider
+        <select name="chatProvider" id="chatProvider"></select>
+      </label>
+      <label>API key
+        <input type="password" name="chatKey" id="chatKey" autocomplete="off" spellcheck="false">
+      </label>
+      <button type="button" class="link" id="chatKeyLink">Get an API key</button>
+      <details id="chatAdvanced">
+        <summary>Model and address</summary>
+        <label>Model <input name="chatModel" id="chatModel" spellcheck="false"></label>
+        <label>API address <input name="chatBaseUrl" id="chatBaseUrl" spellcheck="false"></label>
+      </details>
+    </section>
+
+    <section>
+      <h2>Speech to text</h2>
+      <p class="hint">Turns your voice into text with Groq Whisper (free key).</p>
+      <label>Groq API key
+        <input type="password" name="sttKey" id="sttKey" autocomplete="off" spellcheck="false">
+      </label>
+      <button type="button" class="link" data-open="https://console.groq.com/keys">Get a Groq key</button>
+      <details>
+        <summary>Model and address</summary>
+        <label>Model <input name="sttModel" id="sttModel" spellcheck="false"></label>
+        <label>API address <input name="sttBaseUrl" id="sttBaseUrl" spellcheck="false"></label>
+      </details>
+    </section>
+
+    <section>
+      <h2>Voice and behaviour</h2>
+      <label class="row"><input type="checkbox" name="speak" id="speak"> Speak replies out loud</label>
+      <label>Voice
+        <span class="inline"><select name="voiceName" id="voiceName"></select>
+        <button type="button" id="preview">Play</button></span>
+      </label>
+      <label>Shortcut
+        <select name="hotkeyMode" id="hotkeyMode">
+          <option value="hold">Hold Ctrl + Alt while talking</option>
+          <option value="toggle">Press Ctrl + Alt + Space to start, again to send</option>
+        </select>
+      </label>
+      <label class="row"><input type="checkbox" name="showBuddy" id="showBuddy"> Keep the buddy next to my cursor (off: only while answering)</label>
+    </section>
+
+    <section>
+      <h2>Journal</h2>
+      <p class="hint">Keeps an encrypted diary of what you work on. Screenshots are turned into one line of text and deleted straight away.</p>
+      <label class="row"><input type="checkbox" name="journalEnabled" id="journalEnabled"> Record my day</label>
+      <label class="row"><input type="checkbox" name="journalDescribe" id="journalDescribe"> Describe screenshots with the AI model (they're sent to your AI provider, then discarded). Off: only app and window names are recorded, and nothing leaves your PC.</label>
+      <label>Never record apps or windows containing (one per line)
+        <textarea name="journalPrivate" id="journalPrivate" rows="3" spellcheck="false" placeholder="whatsapp&#10;my bank"></textarea>
+      </label>
+      <p class="hint">Passwords, sign-in pages, banking, UPI apps and private browsing windows are always skipped.</p>
+      <label>Write my daily summary at
+        <input type="time" name="journalSummaryTime" id="journalSummaryTime">
+      </label>
+      <label>Folder
+        <span class="inline"><input id="journalDir" readonly><button type="button" id="journalDirPick">Change</button></span>
+      </label>
+      <button type="button" class="link" id="openJournal">Open the journal</button>
+    </section>
+
+    <footer>
+      <p id="status" role="status"></p>
+      <button type="button" id="test">Test setup</button>
+      <button type="submit" class="primary">Save</button>
+    </footer>
+  </form>
+  <script src="settings.js"></script>
+</body>
+</html>
